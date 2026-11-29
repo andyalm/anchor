@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **A self-review no longer refuses a checkout `git status` calls clean.** `/anchor:review` on your own CR refuses to start a round while the checkout holds untracked files, so the round's commit holds only its fixes. It counted a directory whose every file is ignored as untracked, so a `.claude/` holding only `settings.local.json` stopped the review until you deleted your local settings. It now counts untracked files the way `git status` does. A file git doesn't ignore still stops the round, and the message still names it.
 - **Editing a GitHub milestone is no longer refused at its backup.** Before anchor edits a milestone, it saves a copy and checks that the copy is the milestone you approved. On GitHub that check compared the milestone's API address with its web page, so it never matched, and every milestone edit in an `/anchor:issue` batch stopped with a `BACKUP_ERROR`. The check now compares the web page. Issues, CRs, and GitLab milestones were unaffected.
 - **Codex can retry a review when its sandbox blocks the pane.** Single and batch reviews request permission to open the same review outside the sandbox when the terminal host reports a denied launch. An editor or viewer that opens and exits with an error reports its own status.
 - **`/anchor:release` finds a Codex plugin’s release version.** A versioned descriptor or `.codex-plugin/plugin.json` takes precedence over an auxiliary package manifest. When the plugin omits its version, release discovery continues to the next manifest.

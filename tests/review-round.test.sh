@@ -71,6 +71,19 @@ round_cmd finish --dir "$(val ROUND_DIR "$o")" >/dev/null
 rm -f "$repo/stray.txt"
 ok "start: an in-place round refuses untracked files, naming them, and lets ignored ones be"
 
+# A directory whose every file is ignored is clean to git status, so it is clean
+# to the round too (#202): a .claude/ holding only settings.local.json.
+printf '.claude/settings.local.json\n' >> "$repo/.git/info/exclude"
+mkdir -p "$repo/.claude"; printf '{}\n' > "$repo/.claude/settings.local.json"
+[[ -z "$(git -C "$repo" status --porcelain)" ]] || fail "fixture: git should call the checkout clean"
+o=$(round_cmd start --repo "$repo" --base "$base" --head "$head" --in-place) || fail "a directory of ignored files is not the round's: $o"
+round_cmd finish --dir "$(val ROUND_DIR "$o")" >/dev/null
+printf 'x\n' > "$repo/.claude/notes.md"
+o=$(round_cmd start --repo "$repo" --base "$base" --head "$head" --in-place || true)
+[[ "$(val ROUND_ERROR "$o")" == *"untracked files (.claude/)"* ]] || fail "an untracked file beside ignored ones should be refused by name: $o"
+rm -rf "$repo/.claude"
+ok "start: an in-place round lets a directory of ignored files be, and still refuses an untracked file in it"
+
 git -C "$repo" switch --quiet main
 o=$(round_cmd start --repo "$repo" --base "$base" --head "$head" --in-place || true)
 [[ "$(val ROUND_ERROR "$o")" == *"not the CR head"* ]] || fail "a checkout off the head should be refused: $o"
