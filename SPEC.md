@@ -507,6 +507,16 @@ check.
   with nothing drafted or opened, and shall name `/anchor:stack on` (STACK-04)
   as the way to move the CR. A description drafted against one base for a CR
   measured against another points its links at the wrong lines.
+- **[PREPARE-27]** When the system opens a CR on GitHub stacked on another open
+  CR (PREPARE-25, or a base named with `--onto`), it shall link the stack
+  holding it as one GitHub stack, as STACK-08 describes, and report the stack's
+  number. It shall ask first where a CR in the stack is someone else's. If the
+  link is refused, then the system shall say why and leave the CR open; a host
+  whose API has no stacks shall be passed over in silence, and a missing
+  gh-stack extension shall be named with the command that installs it. A stack
+  is something the author asked for when they stacked the branch; leaving the
+  link for later left the stack view and number missing until someone linked
+  it by hand.
 
 ### REVIEW — Review a change request
 
