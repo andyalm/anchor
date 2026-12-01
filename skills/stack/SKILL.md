@@ -86,7 +86,7 @@ the line that applies:
 - `STACKED=0`: the current branch is the default branch, so this is an
   ordinary branch, not a stacked one.
 - `BASE_CR_REF` set: when this branch's CR opens, `/anchor:prepare-review`
-  stacks it on `BASE_CR_REF`.
+  stacks it on `BASE_CR_REF`, and on GitHub links it into the stack.
 - `BASE_CR_REF` empty, `BASE_PUSHED=1`: `BASE_BRANCH` has no CR yet. Open one
   first, or open this one with `/anchor:prepare-review --onto <BASE_BRANCH>`.
 - `BASE_PUSHED=0`: `BASE_BRANCH` was never pushed, so a CR can't target it yet.

@@ -441,6 +441,23 @@ Add `blocking_project_id` when the predecessor is in another project. **Detect b
 
 Either way the description stands as approved.
 
+**Then, on GitHub with a predecessor, link the stack.** A PR that targets the PR below it is ordered for git but isn't one of GitHub's stacks: the stack view and the stack number on each PR appear only once the PRs are linked. The branch being stacked (`STACK_CR_IID`, from `/anchor:stack`'s new branch, an `--onto`, or the Base question) is the author's stack intention, so link it now rather than leaving a step for the web UI. Only on a CR this run opened (`CR_CREATED=1`); a pre-existing one was linked or not by whoever opened it, and `/anchor:stack` reports which:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack.sh" link [--repo <path>]
+```
+
+| Result | Then |
+| --- | --- |
+| `LINK=done` | carry `NATIVE_STACK_NUMBER` into the closing report (`stack #<n>`) |
+| `LINK=unchanged` | nothing to add: the PRs below were linked and GitHub took this one in |
+| exit 66, `CONFIRM_OTHERS=<pr>:<author>,…` | someone else opened a PR in the stack, and linking puts it in a stack its reviewers see. Ask (header `Link`): **Link** (re-run with `--allow-others`) or **Leave unlinked** |
+| `STACK_ERROR` naming the gh-stack extension | name `gh extension install github/gh-stack`, then `/anchor:stack link` |
+| `STACK_ERROR` naming a host with no stacks | say nothing: the chained targets are all this host has |
+| any other `STACK_ERROR` | say it in one line, and name `/anchor:stack`, which shows the stack and what to fix |
+
+The PR is open whatever the link does, so none of these stops the flow. On GitLab there is nothing to link: the chained targets are the stack.
+
 **2. Expand the deep links against the URL.** The placeholders can only become URLs once the CR has one:
 
 ```bash
@@ -510,7 +527,7 @@ Call it whether or not this flow pushed. It gates on the runs already reported, 
 
 ### The ordering dependency (when Step 2 captured one)
 
-On GitLab it is set in "Open the CR and write it", once the CR exists. On GitHub there is nothing to set: the Step 3 `Depends on #<num>` line is the only signal, so tell the user in the closing report that GitHub won't enforce the order. No predecessor captured (a single CR, or an independent one) → skip this entirely.
+On GitLab it is set in "Open the CR and write it", once the CR exists. On GitHub the ordering link is the stack, linked in that same step; beyond it, the Step 3 `Depends on #<num>` line is the only signal, so tell the user in the closing report that GitHub won't enforce the order. No predecessor captured (a single CR, or an independent one) → skip this entirely.
 
 > **On GitHub, one web-UI step remains:** `gh` exposes no equivalent upload endpoint, so screenshots embedded in the description must be dragged into the forge editor. After **Yes (write)** lands the body, open the CR in the browser, drop each PNG, and re-save — GitHub rewrites the local paths to hosted URLs. **On GitLab this step doesn't exist** — the "Write it" step above already uploaded each screenshot through `glab api --form` and wrote the description with hosted URLs, so there's nothing left to drag in.
 

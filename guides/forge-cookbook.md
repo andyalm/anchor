@@ -130,7 +130,9 @@ the forge also holds them as a stack differs by forge.
 **GitHub — a stack is its own object.** The stack view on each PR and a stack
 number appear only once the PRs are linked. `gh` has no stack verb; the
 [github/gh-stack](https://gh.io/stacks) extension supplies one, and its `link`
-works on existing PRs without its own local tracking:
+works on existing PRs without its own local tracking. `scripts/stack.sh link`
+wraps it: `/anchor:prepare-review` runs it on a stacked PR it just opened, and
+`/anchor:stack link` on a stack that already exists:
 
 ```bash
 gh stack --version                                  # fails when the extension is missing
