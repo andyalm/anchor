@@ -55,7 +55,11 @@ who scrolls to the bottom meets the failure before the choice.
 
 **Ask with a choice that names what it does.** The question goes through
 `AskUserQuestion`, header `Unreviewed`, and the option that publishes names the
-remote action and that no tool graded it:
+remote action and that no tool graded it. Ask it as
+[asking-for-approval.md](asking-for-approval.md) sets out: alone in its
+message, never batched with the Write that saved the draft, and with a drafted
+document as the `preview` of the option that publishes it, since the dialog can
+cover the reply above it:
 
 | Option | When |
 | --- | --- |
@@ -122,9 +126,10 @@ depends on what was under review.
 
 **A drafted document** — put the full body in a fenced block in your reply.
 Running a command that prints it shows the user nothing, for the reasons
-[execute-quietly](/guides/execute-quietly) sets out. Then ask as "Mark the
-reply as a failed review" above sets out, with copy only and edit beside the ⚠️
-option that writes it.
+[execute-quietly](/guides/execute-quietly) sets out. Then, in a message of its
+own, ask as "Mark the reply as a failed review" above sets out, with copy only
+and edit beside the ⚠️ option that writes it, and the body as that option's
+`preview` ([asking-for-approval.md](asking-for-approval.md)).
 
 **A changeset** — walk the hunks. (`/anchor:review` has no rung here: its
 review is the notes revdiff carries, so it stops and names what's missing

@@ -1191,7 +1191,9 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   issue against its current body as baseline; otherwise it shall create a new
   issue.
 - **[ISSUES-02]** Before drafting, the system shall gather the why, consumer, and
-  acceptance criteria from the author.
+  acceptance criteria from the author, and shall not write acceptance criteria
+  the author has neither stated nor asked it to propose. Criteria it was asked to
+  propose shall be named as its proposal when the draft is presented.
 - **[ISSUES-03]** Where creating a new issue and it is unclear whether the need is
   already tracked, the system shall offer to survey issues via the `backlog` skill
   rather than searching the forge itself, and shall switch to the update path if
@@ -1227,6 +1229,10 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
 - **[ISSUES-14]** When the system sets a milestone's due date, it shall store the
   calendar date the reviewer approved, and shall report a stored date that
   differs from it.
+- **[ISSUES-15]** When the system has drafted a single issue, it shall open the
+  draft in a review tool (`edit` mode on a create, `diff` on an update) before
+  asking anything about writing it, and shall ask in chat only where the review
+  did not grade the draft.
 
 ### BACKLOG — Backlog
 
@@ -2509,6 +2515,14 @@ govern what the user must have read before that happens.
   system records, not prose, and a prompt for it would come with every review
   round and every commit. Every write that carries the section shall go through
   one of the system's own scripts, so that a permission allow rule can name it.
+- **[CONFIRM-18]** Where the system asks for approval of a drafted artifact
+  through a chat question rather than a review tool, it shall carry the exact
+  text in the question itself (the `preview` of the option that publishes it,
+  with a link to the draft file where the text is too long to show in full), and
+  shall send the question alone, after the text has been presented and never in
+  the same batch of tool calls as the write that saves the draft. A question
+  dialog can cover the reply above it, so text presented only there is text the
+  user may not have seen when they answer.
 
 ### SANITIZE — Sanitizing what reaches a destination
 

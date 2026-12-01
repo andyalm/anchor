@@ -283,7 +283,10 @@ will appear on the thread, not a paraphrase of it.
 
 Then ask with `AskUserQuestion` (header `Replies`): **Post as drafted** /
 **Edit** (they say what to change; redraft and show it again) / **Skip
-replying** (leave the thread for a later round).
+replying** (leave the thread for a later round). Ask it as
+`${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md` sets out: in a message of
+its own after the table, with the reply verbatim as the `preview` of **Post as
+drafted**.
 
 This is not the Step 2 gate. Step 2 settles *what happens to each thread*
 while the words are still unwritten; approving a disposition is not approving

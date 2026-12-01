@@ -405,7 +405,7 @@ Three cases land here: no tool is installed, a review that came back without a u
 
 Walk the ladder in `${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md` with `DESC_DRAFT_PATH` as the artifact. This skill's artifact is a drafted document, so the changeset walk doesn't apply; the document rungs do.
 
-Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`), with this skill's options:
+Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`) as `${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md` sets out: alone in its message, after the draft is on screen, with the description as the `preview` of the option that writes it. This skill's options:
 
 - **Retry the review** — first, when the user can fix the cause.
 - **Copy only** — leave it for the user to paste into the web UI themselves. The only option on the `skip-deep-links` path, where no CR will exist to write to.
