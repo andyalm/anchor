@@ -443,6 +443,13 @@ emit_review() {
   # editor's exit code names a step that never happened — the editor was never
   # asked, or was still running when its terminal went away — and leaves the
   # user with a status to interpret instead of the thing to do next.
+  if [[ -n "$anchor_host_open_failure" ]]; then
+    local reason
+    reason=$(anchor_host_no_pane_reason)
+    echo "review-diff.sh: $reason" >&2
+    editor_emit no-verdict "$anchor_host_open_failure" "$reason"
+    return
+  fi
   case "$rc" in
     0) ;;
     "$editor_rc_reject")
@@ -450,12 +457,6 @@ emit_review() {
       return ;;
     "$editor_rc_no_host")
       editor_emit no-verdict no-host "no way to open the editor"
-      return ;;
-    "$anchor_host_rc_no_pane")
-      local reason
-      reason=$(anchor_host_no_pane_reason)
-      echo "review-diff.sh: $reason" >&2
-      editor_emit no-verdict "$(anchor_host_no_pane_cause)" "$reason"
       return ;;
     "$anchor_host_rc_no_result")
       # The pane went away before the editor could report its status. What the

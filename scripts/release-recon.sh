@@ -145,7 +145,12 @@ find_manifest() {
   local c
   for c in .claude-plugin/plugin.json .codex-plugin/plugin.json package.json pyproject.toml Cargo.toml \
            setup.cfg VERSION version.txt; do
-    [[ -f "$c" ]] && { echo "$c"; return; }
+    [[ -f "$c" ]] || continue
+    if [[ "$c" == .codex-plugin/plugin.json && -z "$(version_in_tree "$c")" && -z "$(find_manifest_source "$c")" ]]; then
+      continue
+    fi
+    echo "$c"
+    return
   done
   for c in ./*.psd1 ./*.csproj; do
     [[ -f "$c" ]] && { echo "${c#./}"; return; }

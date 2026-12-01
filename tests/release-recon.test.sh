@@ -140,6 +140,18 @@ o=$(run "$repo")
 [ "$(val RELEASE_VERSION "$o")" = "1.2.0" ] || fail "descriptor version wrong: $o"
 ok "a Codex manifest reads its descriptor as the version source"
 
+# A Codex plugin can omit its version. A versioned descriptor still wins;
+# without one the release continues to the existing versioned package.
+printf '{"name":"codex-source"}\n' > "$repo/.codex-plugin/plugin.json"
+printf '{"version":"3.4.5"}\n' > "$repo/package.json"
+o=$(run "$repo")
+[ "$(val RELEASE_VERSION "$o")" = "1.2.0" ] || fail "versioned descriptor should still win: $o"
+rm "$repo/plugin.yml"
+o=$(run "$repo")
+[ "$(val RELEASE_MANIFEST "$o")" = "package.json" ] || fail "versionless Codex manifest should yield to package.json: $o"
+[ "$(val RELEASE_VERSION "$o")" = "3.4.5" ] || fail "package version should supply the release baseline: $o"
+ok "a versionless Codex plugin uses its versioned descriptor, then the package version"
+
 # --- release-triggered: CI owns the bump, so never hand-edit the manifest -----
 # The workflow also has a *job* named `release`, at the same indent the trigger
 # would sit at. Distinguishing them is the reason this is a script.

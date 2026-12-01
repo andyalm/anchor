@@ -17,7 +17,7 @@ review_host_available() {
 # standalone, since the dispatcher builds its path at run time.
 # shellcheck disable=SC2154
 review_host_run() {
-  local cmd="$1" sentinel launch rc=0
+  local cmd="$1" sentinel launch error rc=0
   sentinel=$(mktemp "${TMPDIR:-/tmp}/anchor-host-rc.XXXXXX")
   launch=$(mktemp "${TMPDIR:-/tmp}/anchor-host-launch.XXXXXX")
 
@@ -27,8 +27,10 @@ review_host_run() {
   # A server this shell can't reach (an agent sandbox keeps the tmux socket out
   # of its writable roots) is a pane that never opened, not one that closed:
   # display-popup's own failure is swallowed below, and would read as the latter.
-  if ! tmux display-message -p '' >/dev/null 2>&1; then
+  if ! error=$(LC_ALL=C tmux display-message -p '' 2>&1); then
+    echo "review-diff.sh: could not reach the tmux server: $error" >&2
     rm -f "$sentinel" "$launch"
+    anchor_host_classify_open_failure "$error"
     return "$anchor_host_rc_no_pane"
   fi
 

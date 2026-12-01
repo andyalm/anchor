@@ -23,6 +23,13 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/anchor-review-host-test.XXXXXX")"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
 
+# AppleScript reports the application lookup and a missing session separately.
+CODEX_SANDBOX=seatbelt anchor_host_classify_open_failure "Can’t get application id \"com.googlecode.iterm2\". (-1728)"
+[ "$anchor_host_open_failure" = sandboxed ] || fail "the sandbox blocked the iTerm2 lookup"
+CODEX_SANDBOX=seatbelt anchor_host_classify_open_failure 'session not found: old-session-id'
+[ "$anchor_host_open_failure" = no-pane ] || fail "a missing iTerm2 session is an ordinary launch failure"
+ok "iTerm2: a denied application lookup and a stale session get distinct causes"
+
 # A space and a quote in the directory: both survive only through the quoting
 # anchor_host_sq does, and a pane that loses either lands somewhere else.
 target="$work/re po's repo"

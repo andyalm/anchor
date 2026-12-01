@@ -638,17 +638,37 @@ o=$(run --previous 2>"$work/err.txt"); j=$(json_of "$o")
 grep -q 'quit the review to finish it' "$work/err.txt"       || fail "the remedy should reach stderr"
 ok "revdiff: a closed review pane -> no-verdict, cause named rather than numbered"
 
-# The pane would not open. Inside an agent's command sandbox that is the sandbox
-# refusing the call, not a session with no terminal, so the cause says so and
-# names the remedy: the same command, outside the sandbox.
-export REVDIFF_STUB_RC=125 REVDIFF_STUB_OUTPUT=""
-o=$(CODEX_SANDBOX='' run --previous 2>/dev/null); j=$(json_of "$o")
-[ "$(jq -r .raw.exitCode <<<"$j")" = no-pane ]               || fail "an unopened pane outside a sandbox is no-pane, got $(jq -c .raw <<<"$j")"
-o=$(CODEX_SANDBOX=seatbelt run --previous 2>"$work/err.txt"); j=$(json_of "$o")
-[ "$(verdict_of "$o")" = no-verdict ]                        || fail "a sandboxed pane -> want no-verdict"
-[ "$(jq -r .raw.exitCode <<<"$j")" = sandboxed ]             || fail "raw.exitCode should name the sandbox, got $(jq -c .raw <<<"$j")"
-grep -q 'outside the sandbox' "$work/err.txt"                || fail "the remedy should reach stderr"
-ok "revdiff: a pane the agent sandbox kept from opening -> no-verdict, sandboxed, remedy named"
+# A viewer's exit code and a failure to open its host are distinct results.
+o=$(CODEX_SANDBOX=seatbelt REVDIFF_STUB_RC=125 run --previous); j=$(json_of "$o")
+[ "$(verdict_of "$o")" = no-verdict ] && [ "$(jq -r .raw.exitCode <<<"$j")" = 125 ] \
+  || fail "a viewer that ran and exited 125 should report its own error: $j"
+ok "revdiff: a viewer exiting 125 keeps its tool status"
+
+# Exercise both review modes through the shipped tmux host. Only a permission
+# error from the host inside the sandbox warrants an escalated launch.
+cat > "$work/tmuxbin/tmux" <<'EOF'
+#!/usr/bin/env bash
+echo "$TMUX_OPEN_ERROR" >&2
+exit 1
+EOF
+check_tmux_launch_failure() {
+  local mode="$1" sandbox="$2" error="$3" expected="$4" o j
+  o=$( cd "$repo" && PATH="$work/tmuxbin:$PATH" TMUX=stub TMUX_OPEN_ERROR="$error" \
+       CODEX_SANDBOX="$sandbox" GIT_EDITOR=vi ANCHOR_HOST_RUNNER='' ANCHOR_EDITOR_LAUNCHER='' \
+       bash "$dispatch" --mode "$mode" --files "$work/current.md" "$work/draft.md" 2>"$work/err.txt" )
+  j=$(json_of "$o")
+  [ "$(verdict_of "$o")" = no-verdict ] && [ "$(jq -r .raw.exitCode <<<"$j")" = "$expected" ] \
+    || fail "$mode launch ($error): expected $expected, got $j"
+  if [[ "$expected" == sandboxed ]]; then
+    grep -q 'outside the sandbox' "$work/err.txt" || fail "$mode should give the escalation remedy"
+  fi
+}
+for mode in diff edit; do
+  check_tmux_launch_failure "$mode" seatbelt 'Operation not permitted' sandboxed
+  check_tmux_launch_failure "$mode" seatbelt 'no server running' no-pane
+  check_tmux_launch_failure "$mode" '' 'Operation not permitted' no-pane
+done
+ok "edit and diff: only a sandbox-denied tmux launch asks for escalation"
 
 # nowhere to open a pane -> no-verdict, producesVerdict false. revdiff is a TUI,
 # so a session that cannot put a terminal on screen has no review to show, and

@@ -147,6 +147,7 @@ APPLESCRIPT
     # sentinel nothing will write.
     echo "review-diff.sh: could not split the iTerm2 session: $pane" >&2
     rm -f "$sentinel" "$launch"; rmdir "$sentinel.claim" 2>/dev/null || true
+    anchor_host_classify_open_failure "$pane"
     return "$anchor_host_rc_no_pane"
   }
 
