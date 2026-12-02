@@ -57,6 +57,7 @@ cat > "$bin/gh" <<'EOF'
 set -euo pipefail
 printf 'gh %s\n' "$*" >> "$CALL_LOG"
 case "${1:-}" in
+  --version) echo "gh version ${GH_VERSION:-2.104.0} (2026-11-12)" ;;
   pr)
     case "${2:-}" in
       view)   [[ -s "$CR_JSON" ]] || exit 1; cat "$CR_JSON" ;;
@@ -118,11 +119,14 @@ case "${1:-}" in
   api)
     case "${2:-}" in
       user) echo '{"username":"tester"}' ;;
+      --method) [[ "${3:-}" == POST && "${4:-}" == projects/16529/uploads && "${5:-}" == --form ]] \
+                  || { echo "stub glab: unhandled api upload: $*" >&2; exit 1; }
+                printf '{"url":"/uploads/h/%s"}\n' "$(basename "${6#file=@}")" ;;
       -X) [[ "${3:-}" == PUT && "${4:-}" == projects/:fullpath/merge_requests/* ]] \
             || { echo "stub glab: unhandled api write: $*" >&2; exit 1; }
           cp "${6#description=@}" "$WRITTEN_BODY" ;;
       projects/:fullpath)
-        printf '{"merge_requests_template":%s}\n' \
+        printf '{"id":16529,"merge_requests_template":%s}\n' \
           "$([[ -n "${GL_MR_TEMPLATE_SETTING:-}" ]] && jq -Rs . <<<"$GL_MR_TEMPLATE_SETTING" || echo null)" ;;
       projects/*/templates/merge_requests)
         [[ "${GL_TPL_FAIL:-}" == 1 ]] && { echo "stub glab: 403" >&2; exit 1; }
@@ -720,6 +724,65 @@ $section" ]] || fail "the backup should hold the description as the CR had it: $
 [[ "$backup" == */repos/gl-write-backup/.git/anchor/backups/* ]] \
   || fail "the backup should outlive the temp dir, under the repo's git dir: $backup"
 ok "--write backs up the description it replaces"
+
+# Local screenshots go up with the write on both forges (FORGE-14). GitHub's
+# write names each by its absolute path and passes it to `gh --attach`, which
+# uploads it and repoints the reference; GitLab's uploads each and writes the
+# url. Either way the approved draft keeps its local paths.
+shots="$work/shots"
+mkdir -p "$shots"
+printf 'png' > "$shots/after.png"
+img_draft="$shots/draft.md"
+printf '## Context\n\n![After](after.png)\n\n![Remote](https://example.com/x.png)\n' > "$img_draft"
+abs_shot="$(cd "$shots" && pwd -P)/after.png"
+
+repo="$(make_repo github.com gh-write-images)"
+gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+cp "$CR_AFTER_CREATE" "$CR_JSON"
+: > "$CALL_LOG"
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7)
+[[ "$(key "$written" CR_WRITTEN)" == 1 ]] || fail "GitHub --write with an image should write: $written"
+grep -qF -- "--attach $abs_shot" <(grep '^gh pr edit 7 --body-file ' "$CALL_LOG") \
+  || fail "the write should attach the screenshot by its absolute path: $(cat "$CALL_LOG")"
+grep -qF "![After]($abs_shot)" "$WRITTEN_BODY" || fail "the body gh sends should name the file it attaches: $(cat "$WRITTEN_BODY")"
+grep -qF '![Remote](https://example.com/x.png)' "$WRITTEN_BODY" || fail "a hosted image is left alone: $(cat "$WRITTEN_BODY")"
+grep -qF '![After](after.png)' "$img_draft" || fail "the approved draft keeps its local path: $(cat "$img_draft")"
+
+: > "$CALL_LOG"
+status=0
+written=$(GH_VERSION=2.98.1 bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7) || status=$?
+[[ $status -ne 0 && "$(key "$written" CR_WRITE_ERROR)" == *"gh 2.99.0 or later"* ]] \
+  || fail "a gh without --attach should stop the write and say what to upgrade: $status $written"
+! grep -qF 'gh pr edit' "$CALL_LOG" || fail "nothing should be written without the images: $(cat "$CALL_LOG")"
+
+printf '![Gone](missing.png)\n' > "$work/missing-shot.md"
+: > "$CALL_LOG"
+status=0
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$work/missing-shot.md" --cr 7) || status=$?
+[[ $status -ne 0 && "$(key "$written" CR_WRITE_ERROR)" == *missing.png*broken* ]] \
+  || fail "a reference to no file should stop the write: $status $written"
+! grep -qF 'gh pr edit' "$CALL_LOG" || fail "a broken image should not be written: $(cat "$CALL_LOG")"
+
+repo="$(make_repo github.com gh-open-images)"
+: > "$CR_JSON"
+gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+: > "$CALL_LOG"
+out=$(bash "$prepare_review_sh" --repo "$repo" --open --title 'A change' --body-file "$img_draft")
+[[ "$(key "$out" CR_CREATED)" == 1 ]] || fail "--open with an image should open the PR: $out"
+grep -qF -- "--attach $abs_shot" <(grep '^gh pr create' "$CALL_LOG") \
+  || fail "the create should attach the screenshot: $(cat "$CALL_LOG")"
+
+repo="$(make_repo gitlab.com gl-write-images)"
+glab_mr_json "$(git -C "$repo" rev-parse HEAD)" true false
+cp "$CR_AFTER_CREATE" "$CR_JSON"
+: > "$CALL_LOG"
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7)
+[[ "$(key "$written" CR_WRITTEN)" == 1 ]] || fail "GitLab --write with an image should write: $written"
+grep -qF -- "glab api --method POST projects/16529/uploads --form file=@$abs_shot" "$CALL_LOG" \
+  || fail "GitLab should upload the screenshot with --form: $(cat "$CALL_LOG")"
+grep -qF '![After](/uploads/h/after.png)' "$WRITTEN_BODY" || fail "GitLab's body should carry the upload url: $(cat "$WRITTEN_BODY")"
+grep -qF '![After](after.png)' "$img_draft" || fail "the approved draft keeps its local path: $(cat "$img_draft")"
+ok "local screenshots upload with the write on both forges, and the draft keeps its paths"
 
 # Rounds the branch's commits had before the CR existed come from the local
 # record: a pending CR's section holds them, and an existing section gains the

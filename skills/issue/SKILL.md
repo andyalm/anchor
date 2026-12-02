@@ -262,6 +262,14 @@ When a target resolved (see **Target repo**), retarget these off the cwd repo: a
 
 Repeat `--label` per label; drop a metadata flag entirely where Step 5 settled on none.
 
+**Local images go up with the write.** When the draft embeds a screenshot by local path, run this first, on the draft about to be written:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/host-images.sh" <draft-path> [--repo <path>]
+```
+
+On GitLab it uploads each image and rewrites its reference to the hosted url, so the calls below need nothing more. On GitHub it prints one `ATTACH=<path>` per image: add `--attach <path>` for each to the `gh issue create` / `gh issue edit` below, and `gh` uploads them and points the references at them. `IMAGES=0` means there's nothing to add. On `IMAGE_ERROR=`, surface it and stop; nothing was uploaded or written.
+
 **On an update, back up the issue first.** Run `scripts/forge-backup.sh --kind issue --id <num> --expect-url <url>`, the url being the issue you linked when presenting the draft, as the cookbook's "Back up before an overwrite" describes, with the same retargeting. Write on `BACKUP_SAVED=1`; on a `BACKUP_ERROR=` line, surface it and stop.
 
 ```bash

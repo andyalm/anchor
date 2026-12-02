@@ -213,15 +213,17 @@ Context.
   identical to one in another cell, put the same image in both. Text belongs
   in a cell only when there is no image to show.
 
-Screenshots start as local files; the markdown needs them at a hosted URL before
-the write, or the description ships broken images.
+Screenshots start as local files. Draft with the local path
+(`![After](./after.png)`, or `![After](<./Screen Shot.png>)` when the name has a
+space) and let the write host them: `prepare-review.sh` uploads every local
+image a description embeds and points the reference at the hosted copy, and
+`scripts/host-images.sh` does the same for any other body. Neither forge needs
+the web UI:
 
-- **GitLab — upload through the API, no web UI involved.** `glab api --method
-  POST projects/<id>/uploads --form "file=@local.png"` returns a `markdown`
-  field (`![local](/uploads/<hash>/local.png)`) — swap it in for the local
-  path before writing the description. See the [forge cookbook](/guides/forge-cookbook)
-  binary-upload recipe for the exact invocation and the `-F` vs `--form` trap
-  that makes this look like it doesn't work.
-- **GitHub — no equivalent API path is confirmed; use the web UI.** Paste the
-  description, then drag each PNG into the editor — GitHub uploads it and
-  rewrites the path to a hosted URL automatically.
+- **GitHub** — `gh --attach` (gh 2.99.0+) uploads to the same user-attachments
+  store a drag-and-drop does, so the image lives as long as the description
+  that embeds it, independent of any branch.
+- **GitLab** — the project uploads API.
+
+The calls underneath are in the [forge cookbook](/guides/forge-cookbook)
+"Image upload" section.

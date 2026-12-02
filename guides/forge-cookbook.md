@@ -1068,7 +1068,35 @@ glab api "projects/:fullpath/pipelines/<pipeline-id>/jobs?per_page=100" \
 but the JSON-returning `gh run` / `glab api` forms above are what reason reliably
 from a script.
 
-## Binary upload (image attachments, GitLab)
+## Image upload (screenshots in a CR, issue, or comment)
+
+anchor's own writes host local images themselves: `prepare-review.sh --open` and
+`--write` for a CR description, and `scripts/host-images.sh <body-file>` before
+any other write. What follows is what those do, for reference.
+
+### GitHub: `gh --attach`
+
+`gh` 2.99.0 added `--attach <file>` to `pr create`, `pr edit`, `pr comment`,
+`issue create`, `issue edit`, and `issue comment`. It uploads the file to
+GitHub's user-attachments store (the one drag-and-drop uses, so the url doesn't
+depend on any branch) and, when the body references that file, rewrites the
+reference in place; a file the body doesn't reference is appended.
+
+```bash
+gh pr edit <num> --body-file /tmp/cr-body.aB3xKp.md --attach /abs/path/after.png
+# ![After](/abs/path/after.png) → ![After](https://github.com/user-attachments/assets/<uuid>)
+```
+
+- A relative reference resolves against the body file's directory, then the
+  working directory. `host-images.sh` rewrites each to an absolute path, so a
+  body copied elsewhere before the write still matches.
+- One `--attach` per file, not per reference: gh refuses the same file twice.
+- Needs push access to the repo; images up to 10 MB; no GitHub Enterprise
+  Server yet. If some uploads fail, gh still writes the body with the ones that
+  landed and exits non-zero.
+- No `--attach` on line-anchored review comments (`gh api` threads).
+
+### GitLab: `--form`, not `-F`
 
 `glab api` uploads a PNG straight through — no token, no `curl`, no web UI —
 **as long as you reach for `--form`, not `-F`/`--field`.** They look

@@ -53,11 +53,13 @@ anchor_forge_self() {
 }
 
 # Replace CR <iid>'s description with <file>. On failure it prints the CLI's
-# output and returns 1.
+# output and returns 1. Arguments after <file> go to `gh pr edit` (the
+# `--attach` flags anchor_host_body_images hands back); GitLab takes none, since
+# its images are uploaded into the body beforehand.
 anchor_cr_write_description() {
   local out
   case "$1" in
-    github) out=$(gh pr edit "$2" --body-file "$3" 2>&1) ;;
+    github) out=$(gh pr edit "$2" --body-file "$3" "${@:4}" 2>&1) ;;
     gitlab) out=$(glab api -X PUT "projects/:fullpath/merge_requests/$2" -F "description=@$3" 2>&1) ;;
     *)      out="origin is neither GitHub nor GitLab"; false ;;
   esac || { printf '%s\n' "$out"; return 1; }

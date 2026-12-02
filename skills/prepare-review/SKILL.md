@@ -470,7 +470,7 @@ It rewrites the draft in place and reports `EXPANDED=<n>`. All-or-nothing: an un
 
 **3. Write the expanded body to the CR.** The `--open` above already landed the approved text, so this is the same write in both cases: it replaces that body with the expanded one, or updates a pre-existing CR.
 
-**Screenshots referenced by local path (GitLab) upload first.** `glab api --method POST projects/<id>/uploads --form "file=@local.png"` returns a `markdown` field pointing at a hosted URL — swap each local reference for its upload result in `DESC_DRAFT_PATH` before the write below, so the description lands with working images on the first try. See the forge cookbook's binary-upload recipe; the `-F`/`--form` distinction there is the part that bites.
+**Screenshots ride along with the write, on both forges.** Leave each one in the draft by its local path (`![After](./after.png)`, or `![After](<./Screen Shot.png>)` for a name with spaces). `--open` and `--write` upload every local image the body embeds and point the reference at the hosted copy: `gh --attach` on GitHub, the uploads API on GitLab. The draft keeps its local paths. Never tell the user to drag images into the browser. A `CR_CREATE_ERROR=` or `CR_WRITE_ERROR=` that names an image (a path that names no file, a `gh` older than 2.99.0, a failed upload) means nothing was written: fix the path, or name the `gh` upgrade, and run the step again.
 
 Then write it:
 
@@ -529,8 +529,6 @@ Call it whether or not this flow pushed. It gates on the runs already reported, 
 ### The ordering dependency (when Step 2 captured one)
 
 On GitLab it is set in "Open the CR and write it", once the CR exists. On GitHub the ordering link is the stack, linked in that same step; beyond it, the Step 3 `Depends on #<num>` line is the only signal, so tell the user in the closing report that GitHub won't enforce the order. No predecessor captured (a single CR, or an independent one) → skip this entirely.
-
-> **On GitHub, one web-UI step remains:** `gh` exposes no equivalent upload endpoint, so screenshots embedded in the description must be dragged into the forge editor. After **Yes (write)** lands the body, open the CR in the browser, drop each PNG, and re-save — GitHub rewrites the local paths to hosted URLs. **On GitLab this step doesn't exist** — the "Write it" step above already uploaded each screenshot through `glab api --form` and wrote the description with hosted URLs, so there's nothing left to drag in.
 
 ### Announce what this run did
 

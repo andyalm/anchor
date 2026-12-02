@@ -58,6 +58,14 @@ PowerShell-only case are in
 writing the body it composed — the mechanical half — not a consumer
 hand-authoring one.)
 
+**Screenshots upload with the write, on GitHub as on GitLab.** Leave a local
+image in the body by its path; `prepare-review.sh` uploads it with a CR
+description, and for any other body run
+`${CLAUDE_PLUGIN_ROOT}/scripts/host-images.sh <body-file>` first: on GitHub it
+prints the `--attach <path>` flags to add to the `gh` write (gh 2.99.0+), and on
+GitLab it uploads and rewrites the references itself. Don't tell the user images
+need the web UI or ask them to drag files in.
+
 For anything beyond these basics — creation defaults, line-anchored
 discussions, the known CLI gaps and their workarounds — read the bundled
 forge cookbook before re-deriving an invocation:

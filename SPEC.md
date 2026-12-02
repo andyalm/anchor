@@ -2214,6 +2214,13 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   that saved it or by the skill that called it), so a
   write that lands on the wrong target, or that the user regrets, can be put
   back without depending on the forge keeping an edit history.
+- **[FORGE-14]** Where a CR description or issue body embeds a local image, the
+  system shall upload the image to the forge's own attachment store with the
+  write and point the reference at the hosted copy, on GitHub as on GitLab,
+  without a step in the forge's web UI and without hosting the image anywhere
+  whose deletion would break it, such as a branch. If a reference names no
+  file, or the upload cannot run, then the system shall write nothing and say
+  why.
 
 ### EVENTS — Announcements to sibling plugins
 
