@@ -18,9 +18,12 @@
 #                          empty in `diff`.
 #   review_host_run <cmd>  run the `sh` command string, returning the command's
 #                          own status — or one of the reserved statuses below,
-#                          where the host never got it on screen. A host builds
-#                          its script with `anchor_host_launch_script`, which
-#                          carries the caller's after-command with it.
+#                          where the host never got it on screen. A host that
+#                          returns `anchor_host_rc_no_pane` first calls
+#                          `anchor_host_classify_open_failure "<its error>"`,
+#                          since the modes read that, not the status. A host
+#                          builds its script with `anchor_host_launch_script`,
+#                          which carries the caller's after-command with it.
 #
 # Hosts are ranked most direct first (`anchor_review_hosts`). One ranking serves
 # both modes; a host that serves only one says so itself, in its own
@@ -34,7 +37,7 @@
 # Statuses a host reports for its own failures rather than the command's, kept
 # apart so a caller can name the cause instead of quoting a status the command
 # never produced. Each is printed on stderr as well; a command returning the
-# same number is what that text disambiguates.
+# same number is what `anchor_host_open_failure` disambiguates.
 anchor_host_rc_no_result=124   # the host went away before the command reported
 anchor_host_rc_no_pane=125     # the host could not be opened, so nothing ran
 
