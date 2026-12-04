@@ -1084,6 +1084,30 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   Reading the gates shall go on past it, as past open threads (MERGE-10). Where
   every commit has been looked at, it shall say how many were approved only at
   commit and how many were last reviewed by a read-through (REVIEW-31).
+- **[MERGE-20]** When `/anchor:merge` runs on a CR that sits in a stack, the
+  system shall read every CR of the stack's gates and report them as one table,
+  one row per CR, and shall offer to land the CRs from the bottom up to the
+  lowest one a gate holds, as one confirmation, alongside landing the bottom CR
+  alone.
+- **[MERGE-21]** The system shall offer to land a stack only where it lands
+  without a rebase, a conflict, or a method other than the one the forge is
+  configured for (MERGE-11): every branch shall sit on the current head of the
+  one below, and each merge shall apply cleanly onto the merges before it.
+  Where a branch would have to be rewritten between two merges (a squash, a
+  GitHub rebase merge, GitLab's semi-linear method, or a GitHub base that
+  requires a PR to be up to date with it), the system shall land the stack only
+  through GitHub's atomic stack merge, and otherwise shall say why it can't and
+  offer the bottom CR alone. A stack that branches is not offered.
+- **[MERGE-22]** Where the forge is GitHub and the gh-stack extension is
+  installed, the system shall land a whole stack through its atomic stack merge,
+  linking the stack first where GitHub doesn't hold it as one (STACK-08), and
+  shall check every PR's head against the one the gates read immediately before
+  it, since the stack merge has no head guard.
+- **[MERGE-23]** When a stack lands one CR at a time, the system shall retarget
+  the CR above onto the default branch before the merge below it deletes its
+  base, shall read each CR's gates again before merging it, stopping where one
+  blocks, and shall put the CR above back on its base if the merge below is
+  refused, reporting the CRs that did land.
 
 ### RELEASE — Release
 

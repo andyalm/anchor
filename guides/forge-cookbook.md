@@ -151,6 +151,45 @@ gh api graphql -F owner='{owner}' -F name='{repo}' -f query='
 **GitLab — the chained targets are the stack.** `glab stack` tracks a stack
 locally and chains the MR targets, the same chain `scripts/stack.sh` reads.
 
+## Merging a stack of CRs
+
+**GitHub can land a linked stack in one operation.** `gh stack merge` (gh-stack
+extension) merges every PR of the stack, or every PR up to a chosen one, into
+the base, all or nothing, with any of the repo's methods; a merge queue takes
+the stack as one unit. It has no head guard, so read each PR's head right
+before it. A bare number is read as a stack number first, then a PR number, so
+pass the stack's number to merge it whole:
+
+```bash
+gh stack merge <stack-number> --yes --merge     # or --squash, --rebase
+```
+
+**GitLab has no stack merge.** `glab stack` (experimental) creates, syncs, and
+reorders a stack but has no merge subcommand. Each MR lands on its own, from the
+bottom.
+
+**One at a time, retarget the next CR before the merge below it.** Deleting the
+merged branch strands the CR that targets it: GitHub closes a PR whose base is
+deleted unless it retargets it, and GitLab's retarget on source-branch removal
+depends on the instance. Move it first:
+
+```bash
+gh pr edit <next> --base <default-branch>
+glab mr update <next> --target-branch <default-branch>
+```
+
+**A retarget can reset the CR's approvals.** Moving a CR onto a new target
+changes its diff base, and a forge configured to reset approvals on change can
+treat that as one: on GitLab, a stacked MR retargeted onto the default branch
+after the MR below merged has come back with its approvals removed. Expect the
+CR above to need approving again before it can land.
+
+Landing one at a time keeps the branches above valid only where the merge
+leaves their commits in the default branch: a merge commit on either forge, or
+GitLab's fast-forward. A squash or a rebase merge lands new commits, and
+GitLab's semi-linear method and a GitHub base requiring up-to-date PRs refuse
+the next CR until it is rebased. `scripts/merge-stack.sh` decides which applies.
+
 ## Defaults `anchor` applies
 
 When `anchor` creates a CR or an issue on your behalf, it applies these defaults.

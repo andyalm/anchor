@@ -292,7 +292,7 @@ run link --repo "$repo"
 run link --repo "$repo"
 [[ $rc -eq 0 && "$(key "$out" LINK)" == unchanged && ! -s "$EDIT_LOG" ]] || fail "link: already linked"$'\n'"$out"
 run show --repo "$repo"
-[[ "$(key "$out" NATIVE_STACK)" == linked ]] || fail "show: a linked stack"$'\n'"$out"
+[[ "$(key "$out" NATIVE_STACK)" == linked && "$(key "$out" NATIVE_STACK_NUMBER)" == 7 ]] || fail "show: a linked stack"$'\n'"$out"
 ok "link makes the stack one GitHub stack, bottom to top, and leaves a linked one alone"
 
 echo "$unlinked" > "$STACK_JSON"

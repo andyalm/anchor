@@ -285,6 +285,28 @@ expect LOCAL_STATE head-mismatch "different head"
 expect GATE_BLOCKING local "mismatch blocks"
 ok "github: a dirty tree or a head the CR doesn't carry stops before the gates"
 
+# --stack-member: the CR's branch isn't the one checked out. Its local branch at
+# the CR head matches, and so, with no local branch, does a HEAD already holding
+# that head; a local branch elsewhere doesn't.
+gh_pr
+git -C "$repo" checkout --quiet -b upper
+printf 'upper\n' >> "$repo/README.md"
+git -C "$repo" commit --quiet -am upper
+member() { out=""; status=0; out="$(bash "$gates" --repo "$repo" --cr 128 --stack-member 2>&1)" || status=$?; }
+member
+expect LOCAL_STATE ok "local branch at the CR head"
+git -C "$repo" branch --quiet -D feature
+member
+expect LOCAL_STATE ok "no local branch, HEAD holds the head"
+git -C "$repo" branch --quiet feature HEAD
+member
+expect LOCAL_STATE head-mismatch "local branch past the CR head"
+expect GATE_BLOCKING local "mismatch blocks"
+git -C "$repo" branch --quiet -f feature "$head"
+git -C "$repo" checkout --quiet feature
+git -C "$repo" branch --quiet -D upper
+ok "github: a stack member matches through its own branch, or a HEAD that holds it"
+
 gh_pr '.state = "MERGED"'
 run
 expect CR_STATE merged "already merged"
