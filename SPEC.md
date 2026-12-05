@@ -528,7 +528,8 @@ check.
   upstream's remote, in the order git reads them), the system shall read the
   branch as pushed from that remote, and shall open the CR from that remote's
   project into `origin`'s: `--head <owner>:<branch>` on GitHub, `--head
-  <project>` on GitLab. A contributor without write access to `origin` pushes
+  <project>` on GitLab. On GitHub it shall open that PR without an assignee,
+  which GitHub refuses from someone without triage access. A contributor without write access to `origin` pushes
   to a fork, and a branch looked for on `origin` alone reads as never pushed,
   which sends the flow to `/anchor:commit` for a push that already happened.
 

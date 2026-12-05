@@ -994,6 +994,10 @@ out=$(open_cr "$repo")
 [[ "$(key "$out" CR_CREATED)" == 1 ]] || fail "expected --open to open the PR from the fork; got: $out"
 grep -q 'gh pr create .*--head contributor:from-fork' "$CALL_LOG" \
   || fail "the PR create should name the fork's owner and branch: $(cat "$CALL_LOG")"
+# GitHub refuses an assignee from someone without triage access, and gh fails
+# the create over it once the PR already exists.
+! grep -q 'gh pr create .*--assignee' "$CALL_LOG" \
+  || fail "a PR from a fork should not be assigned: $(cat "$CALL_LOG")"
 ok "GitHub: a branch pushed to a fork is pushed, and --open names the fork as the head"
 
 repo="$(fork_repo gitlab.com gl-fork)"
@@ -1035,6 +1039,7 @@ gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
 : > "$CALL_LOG"
 open_cr "$repo" >/dev/null
 ! grep -q -- '--head' "$CALL_LOG" || fail "a branch on origin was opened with a head: $(cat "$CALL_LOG")"
+grep -q 'gh pr create .*--assignee @me' "$CALL_LOG" || fail "a branch on origin should be assigned to its author: $(cat "$CALL_LOG")"
 ok "a commit the fork lacks needs a push, and a branch on origin names no head"
 unset GIT_ALLOW_PROTOCOL
 

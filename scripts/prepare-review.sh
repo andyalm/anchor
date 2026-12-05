@@ -407,6 +407,11 @@ if [[ "$do_open" -eq 1 ]]; then
       github) open_head=(--head "${fork_project%%/*}:${branch}") ;;
     esac
   fi
+  # GitHub lets only someone with triage access assign a PR, and `gh` fails the
+  # whole create over a refused assignee after the PR exists. A contributor
+  # opening from a fork is the author on the PR either way.
+  open_assignee=(--assignee @me)
+  [[ ${#open_head[@]} -eq 0 ]] || open_assignee=()
   case "$forge" in
     gitlab)
       username=$(glab api user 2>/dev/null | jq -r '.username // empty' || true)
@@ -422,7 +427,8 @@ if [[ "$do_open" -eq 1 ]]; then
     github)
       # `gh pr create` has no branch-deletion flag — GitHub carries no per-PR
       # field for it, only the repo-wide setting read below.
-      if ! create_err=$(gh pr create --draft --assignee @me --base "$open_base" \
+      if ! create_err=$(gh pr create --draft --base "$open_base" \
+            ${open_assignee[@]+"${open_assignee[@]}"} \
             ${open_head[@]+"${open_head[@]}"} \
             --title "$open_title" --body-file "$open_body" 2>&1); then
         echo "CR_CREATE_ERROR=gh pr create failed: $create_err"
