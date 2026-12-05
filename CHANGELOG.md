@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Reviews open in zellij.** From a session inside [zellij](https://zellij.dev) 0.44 or later, a review opens in a floating pane on the tab that session is in and closes when you quit the tool. Before, zellij matched none of the hosts, so a review fell back to chat unless you wrote an `ANCHOR_HOST_RUNNER` script of your own. It also works from WSL when zellij itself runs on Windows, as long as `ZELLIJ` is named in `WSLENV`. An `ANCHOR_HOST_RUNNER` you already set still wins.
+
 ## 2.2.0
 
 ### Added
