@@ -72,6 +72,21 @@ anchor_pushed_ref() {
   printf '%s\n' "$upstream"
 }
 
+# The remote a plain `git push` sends <branch> (default: the current one) to,
+# read in the order git reads it: the branch's pushRemote, remote.pushDefault,
+# then the remote of its upstream. That is origin in a repo the author can write
+# to, and a fork's remote for a contributor who can't. A value naming no remote
+# (unset, or `.` for a branch tracking a local one) is origin.
+anchor_push_remote() {
+  local branch="${1:-}" remote
+  [[ -n "$branch" ]] || branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+  remote=$(git config --get "branch.${branch}.pushRemote" 2>/dev/null \
+    || git config --get remote.pushDefault 2>/dev/null \
+    || git config --get "branch.${branch}.remote" 2>/dev/null || true)
+  git remote get-url "$remote" >/dev/null 2>&1 || remote=origin
+  printf '%s\n' "$remote"
+}
+
 # Commits on a branch that was never pushed: the ones no origin ref holds. On a
 # branch cut from another pushed branch rather than the default branch, the
 # default branch would count that branch's commits too.

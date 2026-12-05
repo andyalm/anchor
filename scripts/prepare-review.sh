@@ -257,15 +257,9 @@ default_branch=$(anchor_default_branch) || default_branch=main
 on_default=0
 [[ "$branch" == "$default_branch" ]] && on_default=1
 
-# Where a plain `git push` sends this branch, read in the order git reads it:
-# the branch's pushRemote, remote.pushDefault, then the remote of its upstream.
-# That is origin in a repo the author can write to, and a fork's remote for a
-# contributor who can't, whose CR is opened from the fork into origin. A value
-# naming no remote (unset, or `.` for a branch tracking a local one) is origin.
-push_remote=$(git config --get "branch.${branch}.pushRemote" 2>/dev/null \
-  || git config --get remote.pushDefault 2>/dev/null \
-  || git config --get "branch.${branch}.remote" 2>/dev/null || true)
-git remote get-url "$push_remote" >/dev/null 2>&1 || push_remote=origin
+# Where a plain `git push` sends this branch: origin, or a contributor's fork,
+# whose CR is opened from the fork into origin.
+push_remote=$(anchor_push_remote "$branch")
 
 git fetch origin "$default_branch" >/dev/null 2>&1 || true
 git fetch "$push_remote" "$branch" >/dev/null 2>&1 || true

@@ -16,7 +16,7 @@
 
 ### Fixed
 
-- **`/anchor:prepare-review` can now open a CR from a fork.** A branch pushed to a fork, as a contributor without write access to `origin` pushes it, was looked for on `origin` alone, so it read as unpushed and the skill sent you to `/anchor:commit` for a push that had already happened. The branch is now read from the remote `git push` sends it to, and the PR or MR is opened from the fork into `origin`'s project.
+- **`/anchor:commit` and `/anchor:prepare-review` can now work from a fork.** A contributor without write access to `origin` pushes to a fork. `/anchor:commit` sent a new branch's first push to `origin`, where it was refused after the commit was made, and `/anchor:prepare-review` looked for the branch on `origin` alone, so a branch already on the fork read as unpushed. Both now use the remote `git push` sends the branch to (set `git config remote.pushDefault <fork remote>` once per clone), and the PR or MR is opened from the fork into `origin`'s project.
 - **Editing a GitHub milestone is no longer refused at its backup.** Before anchor edits a milestone, it saves a copy and checks that the copy is the milestone you approved. On GitHub that check compared the milestone's API address with its web page, so it never matched, and every milestone edit in an `/anchor:issue` batch stopped with a `BACKUP_ERROR`. The check now compares the web page. Issues, CRs, and GitLab milestones were unaffected.
 
 ## 2.1.0

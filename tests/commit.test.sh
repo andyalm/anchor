@@ -437,4 +437,27 @@ git -C "$remote" rev-parse --verify --quiet tracks-main >/dev/null || fail "trac
 ok "a branch tracking origin/main pushes to its own name and repoints its upstream"
 git -C "$repo" checkout --quiet feat
 
+# --- A contributor's first push goes to their fork ---------------------------
+# Without write access to origin, a contributor names a fork as where git
+# pushes (remote.pushDefault). A first push sent to origin regardless is
+# refused there, after the commit is already made.
+fork="$work/fork.git"
+git init --quiet --bare "$fork"
+git -C "$repo" remote add fork "$fork"
+git -C "$repo" config remote.pushDefault fork
+git -C "$repo" switch --quiet -c from-fork origin/main
+printf 'for the fork\n' > "$repo/k.txt"
+git -C "$repo" add -A
+printf 'Add k\n' > "$msgfile"
+out=$(bash "$commit_sh" --repo "$repo" --mode new --message-file "$msgfile")
+echo "$out" | grep -q '^PUSH_MODE=set-upstream$' || fail "expected set-upstream for a first push to a fork; got: $out"
+echo "$out" | grep -q '^PUSHED=ok$' || fail "the push to the fork should land: $out"
+git -C "$fork" rev-parse --verify --quiet from-fork >/dev/null || fail "from-fork not pushed to the fork"
+! git -C "$remote" rev-parse --verify --quiet from-fork >/dev/null || fail "from-fork reached origin"
+[[ "$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{u}')" == fork/from-fork ]] \
+  || fail "the upstream should be the fork's copy of the branch"
+ok "a first push goes to the fork named as the push remote, not origin"
+git -C "$repo" config --unset remote.pushDefault
+git -C "$repo" checkout --quiet feat
+
 echo "# all checks passed"

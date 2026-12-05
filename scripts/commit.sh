@@ -59,7 +59,8 @@
 # Push variant (chosen here, not in prose):
 #   --force-with-lease set        -> git push --force-with-lease   (amend of a pushed commit, or rewritten history)
 #   no upstream (@{u} unset), or an upstream that isn't <remote>/<branch>
-#                                  -> git push -u origin <branch>   (first push of a new branch)
+#                                  -> git push -u <push remote> <branch>   (first push of a new
+#                                     branch; origin, or the fork git is configured to push to)
 #   otherwise                      -> git push
 #
 # Default-branch guard: refuses to commit/push onto the repo's default branch
@@ -247,6 +248,10 @@ fi
 # repoints the upstream, so the next push takes the plain path.
 
 pushed_ref=$(anchor_pushed_ref || true)
+# A first push goes where a plain `git push` would send the branch: origin, or
+# the fork a contributor without write access to origin has named as their push
+# remote (remote.pushDefault, or the branch's pushRemote).
+push_remote=$(anchor_push_remote "$branch")
 if [[ "$force_with_lease" -eq 1 ]]; then
   push_mode=force-with-lease
 elif [[ -n "$pushed_ref" ]]; then
@@ -261,9 +266,9 @@ echo "PUSH_MODE=$push_mode"
 
 case "$push_mode" in
   force-with-lease) if [[ -n "$pushed_ref" ]]; then git push --force-with-lease
-                    else git push --force-with-lease -u origin "$branch"; fi ;;
+                    else git push --force-with-lease -u "$push_remote" "$branch"; fi ;;
   plain)            git push ;;
-  set-upstream)     git push -u origin "$branch" ;;
+  set-upstream)     git push -u "$push_remote" "$branch" ;;
 esac
 
 echo "PUSHED=ok"

@@ -291,6 +291,12 @@ behavior, not an independent authority — review them against the source.
   `origin/main` under git's defaults; read as the pushed copy, its plain push is
   refused after the review was approved, and its unpushed commits are counted
   against `main`.
+- **[COMMIT-30]** Where git is configured to push the branch to a remote other
+  than `origin` (the branch's `pushRemote`, `remote.pushDefault`, or its
+  upstream's remote, in the order git reads them), the system shall make the
+  branch's first push to that remote in place of COMMIT-29's `origin`. A
+  contributor without write access to `origin` pushes to a fork; a first push
+  sent to `origin` regardless is refused there after the commit is made.
 
 ### AMEND — Amend
 
