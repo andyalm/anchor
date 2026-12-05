@@ -249,14 +249,26 @@ case "$1 ${2:-}" in
     exit 0 ;;
   "action list-panes")
     case " $* " in
-      *" --json "*) printf '[{"id":7,"is_plugin":true,"tab_id":0},{"id":7,"is_plugin":false,"tab_id":3}]\n' ;;
+      *" --json "*)
+        # A title written to the pane's terminal shows in the session the pane
+        # is in (ZELLIJ_STUB_HOME) and in no other.
+        title=shell
+        if [ -n "${ZELLIJ_STUB_TTY:-}" ] && [ "${ZELLIJ_SESSION_NAME:-}" = "${ZELLIJ_STUB_HOME:-}" ]; then
+          written=$(sed -n 's/.*]2;\(anchor-review-[0-9-]*\).*/\1/p' "$ZELLIJ_STUB_TTY" 2>/dev/null)
+          title="${written:-shell}"
+        fi
+        printf '[{"id":7,"is_plugin":true,"tab_id":0},{"id":7,"is_plugin":false,"tab_id":3,"title":"%s"}]\n' "$title" ;;
       *) printf 'PANE_ID  TYPE  TITLE\n'
          [ -n "${ZELLIJ_STUB_ABANDON:-}" ] || printf 'terminal_7  terminal  anchor review\n' ;;
     esac
     exit 0 ;;
+  "list-sessions "*)
+    [ -z "${ZELLIJ_STUB_SESSIONS:-}" ] || printf '%s\n' "$ZELLIJ_STUB_SESSIONS"
+    exit 0 ;;
 esac
 [ "$1" = run ] || exit 0
 printf '%s\n' "$@" > "$ZELLIJ_STUB_ARGV"
+printf '%s\n' "${ZELLIJ_SESSION_NAME:-}" > "$ZELLIJ_STUB_ARGV.session"
 [ -z "${ZELLIJ_STUB_FAIL:-}" ] || { echo "error: no active session" >&2; exit 1; }
 while [ "$1" != -- ]; do shift; done; shift
 echo terminal_7
@@ -284,6 +296,23 @@ zellij_run() {
       bash -c "source '$here/../scripts/lib/review-host.sh'
                source '$here/../scripts/review/hosts/zellij.sh'
                anchor_host_probe_seconds=1
+               review_host_run \"\$1\"" _ "$1" )
+}
+
+# The same, in a pane with an id and a terminal, which a file stands in for.
+# ZJ_SESSION is the name the pane was started with, ZJ_HOME the session it is
+# in now, and ZJ_SESSIONS what `zellij list-sessions` prints.
+zellij_run_in_session() {
+  : > "$work/zellij-tty"
+  rm -f "$work/zellij-argv.session"
+  ( cd "$target" && PATH="$zjbin:$PATH" ZELLIJ=0 ZELLIJ_PANE_ID=7 WSL_DISTRO_NAME='' WSLENV='' \
+      ZELLIJ_SESSION_NAME="$ZJ_SESSION" ZELLIJ_STUB_HOME="$ZJ_HOME" ZELLIJ_STUB_SESSIONS="$ZJ_SESSIONS" \
+      ZELLIJ_STUB_TTY="${ZJ_TTY-$work/zellij-tty}" \
+      ZELLIJ_STUB_ARGV="$work/zellij-argv" ZELLIJ_STUB_SHOWN="$work/zellij-shown" \
+      bash -c "source '$here/../scripts/lib/review-host.sh'
+               source '$here/../scripts/review/hosts/zellij.sh'
+               anchor_host_probe_seconds=1
+               zellij_own_tty() { [ -n \"\$ZELLIJ_STUB_TTY\" ] && printf %s \"\$ZELLIJ_STUB_TTY\"; }
                review_host_run \"\$1\"" _ "$1" )
 }
 
@@ -333,6 +362,46 @@ rc=0
 ZELLIJ_STUB_ABANDON=1 zellij_run 'true' 2>/dev/null || rc=$?
 [ "$rc" -eq "$anchor_host_rc_no_result" ] || fail "a closed pane should report no-result, got $rc"
 ok "zellij: a pane closed without writing reports no-result"
+
+# --- a pane keeps the session name it started with. Renamed since, the session
+# is found through the pane's terminal: the stale name hangs, or belongs to a
+# newer session whose pane of the same id is someone else's
+zj_sessions='gone [Created 3days ago] (EXITED - attach to resurrect)
+first [Created 2h 1m ago]
+renamed [Created 1h 5m ago] '
+ZJ_SESSION=first ZJ_HOME=first ZJ_SESSIONS="$zj_sessions" zellij_run_in_session 'true' \
+  || fail "a session that kept its name should run the review"
+[ "$(cat "$work/zellij-argv.session")" = first ] \
+  || fail "the pane opened in '$(cat "$work/zellij-argv.session")', not the session it is in"
+ok "zellij: a session that kept its name is used as named"
+
+ZJ_SESSION=old-name ZJ_HOME=renamed ZJ_SESSIONS="$zj_sessions" zellij_run_in_session 'true' \
+  || fail "a renamed session should still run the review"
+[ "$(cat "$work/zellij-argv.session")" = renamed ] \
+  || fail "the pane opened in '$(cat "$work/zellij-argv.session")', not the renamed session"
+ok "zellij: a renamed session is found by the pane's terminal"
+
+ZJ_SESSION=first ZJ_HOME=renamed ZJ_SESSIONS="$zj_sessions" zellij_run_in_session 'true' \
+  || fail "a session whose old name was taken should still run the review"
+[ "$(cat "$work/zellij-argv.session")" = renamed ] \
+  || fail "the pane opened in '$(cat "$work/zellij-argv.session")', the session that took the old name"
+ok "zellij: a newer session that took the old name is passed over"
+
+[ "$(cat "$work/zellij-tty")" = "$(printf '\033[23;0t')" ] \
+  || fail "the pane's own title was not put back"
+ok "zellij: the pane's title is put back"
+
+# --- with no terminal to ask through, the name stands while a session has it,
+# and a name no running session has stops the review instead of hanging it
+ZJ_TTY='' ZJ_SESSION=first ZJ_HOME=renamed ZJ_SESSIONS="$zj_sessions" zellij_run_in_session 'true' \
+  || fail "the given name should stand where the session cannot be asked after"
+[ "$(cat "$work/zellij-argv.session")" = first ] || fail "the given name was not kept"
+rc=0
+ZJ_TTY='' ZJ_SESSION=gone ZJ_HOME=renamed ZJ_SESSIONS="$zj_sessions" \
+  zellij_run_in_session "touch '$work/zellij-never'" 2>/dev/null || rc=$?
+[ "$rc" -eq "$anchor_host_rc_no_pane" ] || fail "a name no running session has should report no-pane, got $rc"
+[ ! -f "$work/zellij-argv.session" ]     || fail "a pane was asked of a session that is not running"
+ok "zellij: without a terminal the name stands, and a name no session has reports no-pane"
 
 # --- selection: inside zellij, for both modes, behind tmux and ahead of the
 # rest; passed over where zellij is too old to name the pane it opened, or

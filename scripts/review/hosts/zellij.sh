@@ -72,6 +72,86 @@ zellij_pane_show() {
   done
 }
 
+# The names of the running sessions, one a line. An exited session is listed
+# too, kept so it can be resurrected, and a command sent to one never returns.
+zellij_sessions_running() {
+  zellij list-sessions --no-formatting 2>/dev/null </dev/null \
+    | sed -n '/(EXITED/!s/ \[Created.*//p'
+}
+
+# The terminal this pane is on. A script an agent runs often has no terminal of
+# its own, so the search climbs to the nearest ancestor that has one.
+zellij_own_tty() {
+  local pid=$$ tty
+  while [[ "${pid:-0}" -gt 1 ]]; do
+    tty=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d ' ') || return 1
+    case "$tty" in
+      ''|'?'|'??'|-) ;;
+      *) [[ -w "/dev/$tty" ]] || return 1
+         printf '/dev/%s' "$tty"
+         return 0 ;;
+    esac
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || return 1
+  done
+  return 1
+}
+
+# The title the session $1 has for the pane with this pane's id.
+zellij_pane_title() {
+  ZELLIJ_SESSION_NAME="$1" zellij action list-panes --json 2>/dev/null </dev/null \
+    | jq -r --arg id "${ZELLIJ_PANE_ID:-}" \
+        'first(.[] | select(.is_plugin == false and (.id | tostring) == $id) | .title) // empty' \
+        2>/dev/null
+}
+
+# Points ZELLIJ_SESSION_NAME at the session this pane is in now. A pane is given
+# the name once, when it starts, and zellij offers a program inside it nothing
+# else to find its session by. Once the session is renamed the name is stale: a
+# command sent to it never returns, or reaches a newer session that took the
+# name. Pane ids repeat from session to session, so the id alone settles
+# nothing either.
+#
+# The pane's terminal is the one line to the right session that needs no name.
+# A title unlike any other is written to it, and the running session whose pane
+# of this id carries that title is the one. The title in place is pushed first
+# and popped after, so the pane keeps the one it had.
+#
+# With no terminal to write to, or no session answering, the name stands as it
+# was given if a session of that name is running. Only a name that no running
+# session has fails, which is the case that would otherwise hang.
+zellij_session_resolve() {
+  local sessions named="${ZELLIJ_SESSION_NAME:-}" tty marker name found=""
+  [[ -n "${ZELLIJ_PANE_ID:-}" ]] || return 0
+  sessions=$(zellij_sessions_running) || return 0
+  [[ -n "$sessions" ]] || return 0
+
+  if tty=$(zellij_own_tty); then
+    marker="anchor-review-$$-$RANDOM"
+    if printf '\033[22;0t\033]2;%s\007' "$marker" 2>/dev/null > "$tty"; then
+      # The named session is asked first, so a session that kept its name
+      # costs one question. The title takes a moment to arrive, hence the
+      # second round.
+      for _ in 1 2; do
+        sleep 0.2
+        while IFS= read -r name <&3; do
+          [[ -n "$name" && "$(zellij_pane_title "$name")" == "$marker" ]] || continue
+          found="$name"
+          break 2
+        done 3< <(grep -Fx -- "$named" <<<"$sessions"; grep -Fxv -- "$named" <<<"$sessions")
+      done
+      printf '\033[23;0t' 2>/dev/null > "$tty" || true
+    fi
+  fi
+
+  if [[ -n "$found" ]]; then
+    export ZELLIJ_SESSION_NAME="$found"
+    return 0
+  fi
+  grep -Fxq -- "$named" <<<"$sessions" && return 0
+  echo "review-diff.sh: no running zellij session is named '$named', and the one this pane is in could not be found; it was probably renamed. Set ZELLIJ_SESSION_NAME to its name now." >&2
+  return 1
+}
+
 # Reads the reserved statuses and the launch-script writer the dispatcher
 # defines; shellcheck lints a host standalone, since the dispatcher builds its
 # path at run time and cannot be followed across.
@@ -79,6 +159,8 @@ zellij_pane_show() {
 review_host_run() {
   local cmd="$1" sentinel launch pane rc=0
   local -a run=()
+
+  zellij_session_resolve || return "$anchor_host_rc_no_pane"
 
   sentinel=$(mktemp "${TMPDIR:-/tmp}/anchor-host-rc.XXXXXX")
   launch=$(mktemp "${TMPDIR:-/tmp}/anchor-host-launch.XXXXXX")
