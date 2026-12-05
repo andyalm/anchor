@@ -27,7 +27,9 @@
 #     already-pushed branch and never pushes. When commits are ahead of the
 #     default branch with no CR yet and the branch isn't pushed, it reports
 #     NEEDS_PUSH and the skill directs the user to /anchor:commit rather than
-#     pushing here.
+#     pushing here. Pushed means on the remote a plain `git push` sends the
+#     branch to, which for a contributor's fork is not origin; --open then
+#     opens the CR from the fork.
 #
 # Two phases, because the CR is opened last. The description's Review guide is
 # drafted with `anchor:` placeholders (see deep-links.sh), which resolve to lines
@@ -255,16 +257,26 @@ default_branch=$(anchor_default_branch) || default_branch=main
 on_default=0
 [[ "$branch" == "$default_branch" ]] && on_default=1
 
+# Where a plain `git push` sends this branch, read in the order git reads it:
+# the branch's pushRemote, remote.pushDefault, then the remote of its upstream.
+# That is origin in a repo the author can write to, and a fork's remote for a
+# contributor who can't, whose CR is opened from the fork into origin. A value
+# naming no remote (unset, or `.` for a branch tracking a local one) is origin.
+push_remote=$(git config --get "branch.${branch}.pushRemote" 2>/dev/null \
+  || git config --get remote.pushDefault 2>/dev/null \
+  || git config --get "branch.${branch}.remote" 2>/dev/null || true)
+git remote get-url "$push_remote" >/dev/null 2>&1 || push_remote=origin
+
 git fetch origin "$default_branch" >/dev/null 2>&1 || true
-git fetch origin "$branch" >/dev/null 2>&1 || true
+git fetch "$push_remote" "$branch" >/dev/null 2>&1 || true
 
 local_head=$(git rev-parse HEAD)
 
-# Is the branch pushed? origin/<branch> exists and HEAD is already on it.
+# Is the branch pushed? <push remote>/<branch> exists and HEAD is already on it.
 # /anchor:commit does the push now; this script only opens the CR against it.
 branch_pushed=0
-if git rev-parse --verify --quiet "refs/remotes/origin/${branch}" >/dev/null; then
-  [[ "$(git rev-list --count "origin/${branch}..HEAD" 2>/dev/null || echo 1)" -eq 0 ]] && branch_pushed=1
+if git rev-parse --verify --quiet "refs/remotes/${push_remote}/${branch}" >/dev/null; then
+  [[ "$(git rev-list --count "${push_remote}/${branch}..HEAD" 2>/dev/null || echo 1)" -eq 0 ]] && branch_pushed=1
 fi
 
 # --- Resolve (or open) the CR ------------------------------------------------
@@ -386,12 +398,28 @@ if [[ "$do_open" -eq 1 ]]; then
     exit 1
   fi
   open_base="${onto:-$default_branch}"
+  # A branch pushed to a fork is opened from the fork into origin's project.
+  # Neither CLI works that out from where the branch went, so the source is
+  # named: `<owner>:<branch>` on GitHub, the fork's project on GitLab.
+  open_head=()
+  if [[ "$push_remote" != origin ]]; then
+    fork_project=$(anchor_remote_project "$push_remote")
+    if [[ -z "$fork_project" ]]; then
+      echo "CR_CREATE_ERROR=the branch is pushed to the remote '$push_remote', and its URL names no project to open the CR from"
+      exit 1
+    fi
+    case "$forge" in
+      gitlab) open_head=(--head "$fork_project") ;;
+      github) open_head=(--head "${fork_project%%/*}:${branch}") ;;
+    esac
+  fi
   case "$forge" in
     gitlab)
       username=$(glab api user 2>/dev/null | jq -r '.username // empty' || true)
       if ! create_err=$(glab mr create --draft --yes \
             --title "$open_title" --description "$(cat "$open_body")" \
             --target-branch "$open_base" --remove-source-branch \
+            ${open_head[@]+"${open_head[@]}"} \
             --assignee "$username" 2>&1); then
         echo "CR_CREATE_ERROR=glab mr create failed: $create_err"
         exit 1
@@ -401,6 +429,7 @@ if [[ "$do_open" -eq 1 ]]; then
       # `gh pr create` has no branch-deletion flag — GitHub carries no per-PR
       # field for it, only the repo-wide setting read below.
       if ! create_err=$(gh pr create --draft --assignee @me --base "$open_base" \
+            ${open_head[@]+"${open_head[@]}"} \
             --title "$open_title" --body-file "$open_body" 2>&1); then
         echo "CR_CREATE_ERROR=gh pr create failed: $create_err"
         exit 1

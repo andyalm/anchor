@@ -6,6 +6,7 @@
 #
 #   anchor_repo_web_url               -> https://github.com/owner/repo
 #   anchor_commit_web_url <sha>       -> https://github.com/owner/repo/commit/<sha>
+#   anchor_remote_project <remote>    -> owner/repo
 #
 # Both print nothing where `origin` is absent or is neither GitHub nor GitLab:
 # there is no address to build, and a caller announcing an empty field says that
@@ -91,11 +92,13 @@ anchor_repo_name() {
   printf '%s\n' "$name"
 }
 
-anchor_repo_web_url() {
+# Splits <remote>'s URL into the host and the project path, on one line with a
+# space between. Prints nothing for a remote that isn't configured or whose URL
+# has no path.
+anchor_remote_host_path() {
   local url host path port_or_path
-  url=$(git remote get-url origin 2>/dev/null || true)
+  url=$(git remote get-url "$1" 2>/dev/null || true)
   [[ -n "$url" ]] || return 0
-  [[ "$(anchor_forge_of_origin)" != "none" ]] || return 0
 
   url="${url%.git}"
   url="${url%/}"
@@ -125,7 +128,25 @@ anchor_repo_web_url() {
   esac
 
   [[ -n "$host" && -n "$path" ]] || return 0
-  printf 'https://%s/%s\n' "$host" "$path"
+  printf '%s %s\n' "$host" "$path"
+}
+
+# The project <remote> names, as its forge writes it: `owner/repo`, or
+# `group/subgroup/project`. For the remote a branch is pushed to when that is a
+# fork, which is the project a CR from it has to name as its source.
+anchor_remote_project() {
+  local split
+  split=$(anchor_remote_host_path "$1")
+  [[ -n "$split" ]] || return 0
+  printf '%s\n' "${split#* }"
+}
+
+anchor_repo_web_url() {
+  local split
+  [[ "$(anchor_forge_of_origin)" != "none" ]] || return 0
+  split=$(anchor_remote_host_path origin)
+  [[ -n "$split" ]] || return 0
+  printf 'https://%s/%s\n' "${split%% *}" "${split#* }"
 }
 
 # GitLab routes everything under a project through `/-/`, which keeps a ref named

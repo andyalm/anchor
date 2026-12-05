@@ -517,6 +517,14 @@ check.
   is something the author asked for when they stacked the branch; leaving the
   link for later left the stack view and number missing until someone linked
   it by hand.
+- **[PREPARE-28]** Where a plain `git push` sends the branch to a remote other
+  than `origin` (the branch's `pushRemote`, `remote.pushDefault`, or its
+  upstream's remote, in the order git reads them), the system shall read the
+  branch as pushed from that remote, and shall open the CR from that remote's
+  project into `origin`'s: `--head <owner>:<branch>` on GitHub, `--head
+  <project>` on GitLab. A contributor without write access to `origin` pushes
+  to a fork, and a branch looked for on `origin` alone reads as never pushed,
+  which sends the flow to `/anchor:commit` for a push that already happened.
 
 ### REVIEW — Review a change request
 

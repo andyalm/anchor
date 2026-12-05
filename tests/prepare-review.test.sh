@@ -955,4 +955,87 @@ grep -q -- '--target-branch feat' "$CALL_LOG" \
 ok "--onto names the predecessor MR, and --open targets its branch"
 : > "$CR_LIST"
 
+# --- a branch pushed to a fork ------------------------------------------------
+# A contributor without write access to origin pushes to a fork and opens the CR
+# from it. The branch is pushed where `git push` sends it, which the branch's
+# upstream names here, so it isn't reported as unpushed for being absent from
+# origin; and the create names the fork as the source, since neither CLI works
+# that out from where the branch went.
+#
+# fork_repo <host> <name>: a repo on `from-fork`, one commit ahead, pushed to a
+# second remote `fork` (contributor/repo) and not to origin. Once pushed, the
+# remote is given the URL a real fork has, since the project is read from it;
+# GIT_ALLOW_PROTOCOL keeps the script's fetch of it off the network.
+export GIT_ALLOW_PROTOCOL=file
+fork_repo() {
+  local host=$1 name=$2 repo fork
+  repo="$(make_repo "$host" "$name")"
+  fork="$work/remotes/$name/$host/contributor/repo.git"
+  mkdir -p "$(dirname "$fork")"
+  git init --quiet --bare "$fork"
+  git -C "$repo" remote add fork "$fork"
+  git -C "$repo" checkout --quiet -b from-fork main
+  printf 'forked\n' > "$repo/f.txt"
+  git -C "$repo" add -A
+  git -C "$repo" commit --quiet -m "Add f"
+  git -C "$repo" push --quiet -u fork from-fork
+  git -C "$repo" remote set-url fork "git@$host:contributor/repo.git"
+  echo "$repo"
+}
+
+repo="$(fork_repo github.com gh-fork)"
+: > "$CR_JSON"
+out=$(bash "$prepare_review_sh" --repo "$repo")
+[[ "$(key "$out" NEEDS_PUSH)" == 0 && "$(key "$out" CR_PENDING)" == 1 ]] \
+  || fail "a branch pushed to a fork should be ready to open; got: $out"
+CR_BRANCH=from-fork gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+: > "$CALL_LOG"
+out=$(open_cr "$repo")
+[[ "$(key "$out" CR_CREATED)" == 1 ]] || fail "expected --open to open the PR from the fork; got: $out"
+grep -q 'gh pr create .*--head contributor:from-fork' "$CALL_LOG" \
+  || fail "the PR create should name the fork's owner and branch: $(cat "$CALL_LOG")"
+ok "GitHub: a branch pushed to a fork is pushed, and --open names the fork as the head"
+
+repo="$(fork_repo gitlab.com gl-fork)"
+: > "$CR_JSON"
+out=$(bash "$prepare_review_sh" --repo "$repo")
+[[ "$(key "$out" NEEDS_PUSH)" == 0 && "$(key "$out" CR_PENDING)" == 1 ]] \
+  || fail "a branch pushed to a fork should be ready to open; got: $out"
+CR_BRANCH=from-fork glab_mr_json "$(git -C "$repo" rev-parse HEAD)" true false
+: > "$CALL_LOG"
+out=$(open_cr "$repo")
+[[ "$(key "$out" CR_CREATED)" == 1 ]] || fail "expected --open to open the MR from the fork; got: $out"
+grep -q -- '--head contributor/repo' "$CALL_LOG" \
+  || fail "the MR create should name the fork's project: $(cat "$CALL_LOG")"
+ok "GitLab: a branch pushed to a fork is pushed, and --open names the fork's project"
+
+# The push remote is read the way git reads it, so a pushRemote outranks the
+# upstream's remote: a branch tracking origin's default branch and pushed to the
+# fork is still the fork's.
+repo="$(fork_repo github.com gh-fork-pushremote)"
+git -C "$repo" branch --quiet --set-upstream-to=origin/main from-fork
+git -C "$repo" config branch.from-fork.pushRemote fork
+: > "$CR_JSON"
+out=$(bash "$prepare_review_sh" --repo "$repo")
+[[ "$(key "$out" NEEDS_PUSH)" == 0 && "$(key "$out" CR_PENDING)" == 1 ]] \
+  || fail "a pushRemote should say where the branch is pushed; got: $out"
+ok "a branch's pushRemote outranks its upstream's remote"
+
+# A fork remote that hasn't been pushed to is still an unpushed branch, and a
+# branch on origin opens without a head, as it always has.
+repo="$(fork_repo github.com gh-fork-behind)"
+printf 'more\n' >> "$repo/f.txt"
+git -C "$repo" commit --quiet -am "More f"
+: > "$CR_JSON"
+out=$(bash "$prepare_review_sh" --repo "$repo")
+[[ "$(key "$out" NEEDS_PUSH)" == 1 ]] || fail "a commit the fork lacks should need a push; got: $out"
+repo="$(make_repo github.com gh-no-fork)"
+: > "$CR_JSON"
+gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+: > "$CALL_LOG"
+open_cr "$repo" >/dev/null
+! grep -q -- '--head' "$CALL_LOG" || fail "a branch on origin was opened with a head: $(cat "$CALL_LOG")"
+ok "a commit the fork lacks needs a push, and a branch on origin names no head"
+unset GIT_ALLOW_PROTOCOL
+
 echo "all prepare-review tests passed"

@@ -100,4 +100,16 @@ set_origin https://github.com/owner/repo.git
 [[ -z "$(anchor_commit_web_url)" ]] || fail "built a commit url with no sha"
 ok "no sha yields no commit url"
 
+# A second remote's project, in each shape a remote comes in. A fork is one,
+# and its project is what a CR opened from it names as the source.
+set_origin https://github.com/owner/repo.git
+git remote add fork git@github.com:contributor/repo.git
+[[ "$(anchor_remote_project fork)" == contributor/repo ]] || fail "scp-like fork: '$(anchor_remote_project fork)'"
+git remote set-url fork https://token@gitlab.example.com/group/sub/project.git
+[[ "$(anchor_remote_project fork)" == group/sub/project ]] || fail "nested fork: '$(anchor_remote_project fork)'"
+git remote set-url fork ssh://git@gitlab.example.com:2222/group/project.git
+[[ "$(anchor_remote_project fork)" == group/project ]] || fail "ssh fork with a port: '$(anchor_remote_project fork)'"
+[[ -z "$(anchor_remote_project nowhere)" ]] || fail "a remote that isn't configured named a project"
+ok "a remote's project is read from its URL"
+
 echo "PASS"
