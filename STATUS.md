@@ -59,7 +59,11 @@ and its tab's floating panes are raised, so the review does not follow the
 user's focus to another tab (DIFF-25c's first half); zellij offers no status a
 script can set on a tab, so there is no waiting mark. From WSL under a zellij
 on Windows the pane runs the launch script through `wsl.exe`; a native Windows
-shell is passed over. `scripts/review/hosts/zellij.sh`,
+shell is passed over. A pane keeps the session name it started with, so before
+opening the pane the host finds its session through a title written to the
+pane's terminal and put back after (`zellij_session_resolve`); with no terminal
+the given name stands while a running session has it, and a name none has
+reports no-pane rather than hanging. `scripts/review/hosts/zellij.sh`,
 `tests/review-host.test.sh`. Only the changed IDs were read against the code
 in this refresh.
 
