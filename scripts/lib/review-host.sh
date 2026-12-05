@@ -48,7 +48,7 @@ anchor_host_sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # The hosts, most direct first. `gui` is a blocking editor's own window, so its
 # own availability answers `edit` alone and `diff` passes over it.
 anchor_review_hosts() {
-  printf '%s\n' tmux gui iterm2 agterm
+  printf '%s\n' tmux zellij gui iterm2 agterm
 }
 
 # Resolved once, as sourced: a review can change directory before its host is

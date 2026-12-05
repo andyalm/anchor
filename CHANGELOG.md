@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Reviews open in zellij.** From a session inside [zellij](https://zellij.dev) 0.44 or later, a review opens in a floating pane on the tab that session is in and closes when you quit the tool. Before, zellij matched none of the hosts, so a review fell back to chat unless you wrote an `ANCHOR_HOST_RUNNER` script of your own. It also works from WSL when zellij itself runs on Windows, as long as `ZELLIJ` is named in `WSLENV`. An `ANCHOR_HOST_RUNNER` you already set still wins.
 - **Sibling plugins hear when anchor watches a pipeline and how it goes.** Before a pipeline watch starts, anchor announces `pipeline.watched` with the commit, the branch, any workflow or job it is scoped to, and the skill watching. While the watch runs, it announces `pipeline.updated` each time the pipeline's state changes, and once early when a job fails while the pipeline is still running, naming that job. The watch runs in the background, so a subscriber hears `pipeline.updated` from the finished watch's output, not live. A watch skipped by `anchor.watchPipelineAfterPush` or because the run was already reported announces nothing.
 
 ### Changed

@@ -157,7 +157,7 @@ set -euo pipefail
 #         handed the drafted artifact to edit" — the rung a skill offers when
 #         the pane couldn't open or the review died
 #         (see guides/review-fallback.md).
-#       REVIEW_HOST=tmux|gui|iterm2|agterm|launcher   where the review will be
+#       REVIEW_HOST=tmux|zellij|gui|iterm2|agterm|launcher   where the review will be
 #         drawn (scripts/review/hosts/); empty when nowhere can. The manifest
 #         names it, since a split of the session's pane doesn't take the eye the
 #         way a popup or an overlay over it does.

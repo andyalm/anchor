@@ -99,7 +99,7 @@ ok "an unset variable is not exported"
 # marker the command leaves behind is proof the dispatch landed.
 marker="$work/dispatched"
 rc=0
-( TMUX='' ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' AGTERM_SESSION_ID='' \
+( TMUX='' ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' AGTERM_SESSION_ID='' ZELLIJ='' \
   anchor_host_run "touch '$marker'" edit 'fake-editor --wait' ) || rc=$?
 [ "$rc" -eq 0 ]     || fail "the gui host should return the command's own status, got $rc"
 [ -f "$marker" ]    || fail "the dispatcher never reached the host's runner"
@@ -108,7 +108,7 @@ ok "the dispatcher runs the command in the host it selected"
 # --- and reports its own status where no host can be reached, rather than
 # running the command somewhere it did not choose.
 rc=0
-( TMUX='' ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' AGTERM_SESSION_ID='' \
+( TMUX='' ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' AGTERM_SESSION_ID='' ZELLIJ='' \
   anchor_host_run "touch '$work/never'" diff ) </dev/null || rc=$?
 [ "$rc" -eq "$anchor_host_rc_no_pane" ] || fail "no host should report no-pane, got $rc"
 [ ! -f "$work/never" ]                   || fail "the command ran with no host to run it in"
@@ -216,7 +216,7 @@ ok "agterm: an overlay that could not open reports no-pane"
 # --- selection: the session has to be named and its socket live. An agterm that
 # lost the socket to another instance advertises a path nothing listens on.
 agterm_selected() {
-  ( PATH="$stubbin:$PATH" TMUX='' ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' \
+  ( PATH="$stubbin:$PATH" TMUX='' ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' ZELLIJ='' \
       AGTERM_SESSION_ID="$1" AGTERM_SOCKET="$2" \
       bash -c "source '$here/../scripts/lib/review-host.sh'; anchor_review_host diff" </dev/null )
 }
@@ -231,6 +231,134 @@ if command -v python3 >/dev/null 2>&1; then
   [ "$(agterm_selected SESSION-1 "$sock")" = agterm ] || fail "a named agterm session should select the agterm host"
   ok "agterm: a named session with a live socket selects the agterm host"
 fi
+
+# ============================ the zellij host ==============================
+# The pane is opened through the zellij CLI, so a stub stands in for it: `run`
+# records the argv it was handed, names the pane it opened, and runs what
+# follows `--` from another directory, the way the server does. ZELLIJ_STUB_FAIL
+# refuses the open, ZELLIJ_STUB_ABANDON opens a pane that never runs its
+# command and is gone when asked after, and ZELLIJ_STUB_OLD is a zellij from
+# before the actions the host needs.
+zjbin="$work/zjbin"; mkdir -p "$zjbin"
+cat > "$zjbin/zellij" <<'EOF'
+#!/usr/bin/env bash
+case "$1 ${2:-}" in
+  "action show-floating-panes")
+    if [ "${3:-}" = --help ]; then [ -z "${ZELLIJ_STUB_OLD:-}" ]; exit; fi
+    echo "$*" >> "$ZELLIJ_STUB_SHOWN"
+    exit 0 ;;
+  "action list-panes")
+    case " $* " in
+      *" --json "*) printf '[{"id":7,"is_plugin":true,"tab_id":0},{"id":7,"is_plugin":false,"tab_id":3}]\n' ;;
+      *) printf 'PANE_ID  TYPE  TITLE\n'
+         [ -n "${ZELLIJ_STUB_ABANDON:-}" ] || printf 'terminal_7  terminal  anchor review\n' ;;
+    esac
+    exit 0 ;;
+esac
+[ "$1" = run ] || exit 0
+printf '%s\n' "$@" > "$ZELLIJ_STUB_ARGV"
+[ -z "${ZELLIJ_STUB_FAIL:-}" ] || { echo "error: no active session" >&2; exit 1; }
+while [ "$1" != -- ]; do shift; done; shift
+echo terminal_7
+[ -n "${ZELLIJ_STUB_ABANDON:-}" ] || ( cd / && "$@" >/dev/null )
+exit 0
+EOF
+chmod +x "$zjbin/zellij"
+
+# wsl.exe as a zellij on Windows would start it: `-d <distro> -e <command>`.
+wslbin="$work/wslbin"; mkdir -p "$wslbin"
+cat > "$wslbin/wsl.exe" <<'EOF'
+#!/usr/bin/env bash
+shift 3
+exec "$@"
+EOF
+chmod +x "$wslbin/wsl.exe"
+
+# $1 is the command. The WSL pair is the caller's to name and empty otherwise,
+# so the suite reads the same from a WSL shell as from any other.
+zellij_run() {
+  : > "$work/zellij-shown"
+  ( cd "$target" && PATH="${ZJ_PATH:-$zjbin:$PATH}" ZELLIJ=0 \
+      WSL_DISTRO_NAME="${ZJ_DISTRO:-}" WSLENV="${ZJ_WSLENV:-}" \
+      ZELLIJ_STUB_ARGV="$work/zellij-argv" ZELLIJ_STUB_SHOWN="$work/zellij-shown" \
+      bash -c "source '$here/../scripts/lib/review-host.sh'
+               source '$here/../scripts/review/hosts/zellij.sh'
+               anchor_host_probe_seconds=1
+               review_host_run \"\$1\"" _ "$1" )
+}
+
+# --- the pane floats beside the calling pane, closes itself, and the command's
+# own status comes back through the sentinel
+rc=0
+zellij_run 'pwd -P > ../seen-zellij-cwd; ( exit 10 )' || rc=$?
+[ "$rc" -eq 10 ] || fail "the zellij host should return the command's status, got $rc"
+[ "$(cat "$work/seen-zellij-cwd")" = "$(cd "$target" && pwd -P)" ] || fail "the pane ran in $(cat "$work/seen-zellij-cwd")"
+for flag in --floating --near-current-pane --close-on-exit; do
+  grep -qx -- "$flag" "$work/zellij-argv" || fail "the pane was opened without $flag"
+done
+! grep -qx 'wsl.exe' "$work/zellij-argv" || fail "a zellij on this side was handed wsl.exe"
+ok "zellij: a floating pane beside the caller runs in the caller's directory and returns the status"
+
+# --- a pane opened beside the caller does not raise a tab's hidden floating
+# panes, so the host raises them — on the review's tab, not the one in view
+[ "$(cat "$work/zellij-shown")" = "action show-floating-panes --tab-id 3" ] \
+  || fail "the review's tab was not asked to show its floating panes: $(cat "$work/zellij-shown")"
+ok "zellij: the review's own tab shows its floating panes"
+
+# --- a zellij on Windows starts Windows programs, so from WSL the pane runs
+# wsl.exe in the session's distribution and that runs the script
+rc=0
+ZJ_PATH="$wslbin:$zjbin:$PATH" ZJ_DISTRO=Ubuntu ZJ_WSLENV='USERPROFILE/p:ZELLIJ/u:ZELLIJ_PANE_ID' \
+  zellij_run '( exit 10 )' || rc=$?
+[ "$rc" -eq 10 ] || fail "a review bridged through wsl.exe should return the command's status, got $rc"
+[ "$(sed -n '/^--$/,$p' "$work/zellij-argv" | sed -n '2,5p' | tr '\n' ' ')" = "wsl.exe -d Ubuntu -e " ] \
+  || fail "the pane was not bridged into the session's distribution: $(tr '\n' ' ' < "$work/zellij-argv")"
+ok "zellij: from WSL, a zellij on Windows runs the review through wsl.exe"
+
+# --- ZELLIJ set by a zellij inside WSL is not named in WSLENV, and needs no bridge
+ZJ_DISTRO=Ubuntu ZJ_WSLENV='USERPROFILE/p:ZELLIJ_PANE_ID' zellij_run 'true' \
+  || fail "a zellij inside WSL should run the review"
+! grep -qx 'wsl.exe' "$work/zellij-argv" || fail "a zellij inside WSL was handed wsl.exe"
+ok "zellij: a zellij running inside WSL is not bridged"
+
+# --- a pane that never opened ran nothing, and says so
+rc=0
+ZELLIJ_STUB_FAIL=1 zellij_run "touch '$work/zellij-never'" 2>/dev/null || rc=$?
+[ "$rc" -eq "$anchor_host_rc_no_pane" ] || fail "a refused pane should report no-pane, got $rc"
+[ ! -f "$work/zellij-never" ]            || fail "the command ran with no pane to run it in"
+ok "zellij: a pane that could not open reports no-pane"
+
+# --- a pane closed before its command reported is no result, not a status
+rc=0
+ZELLIJ_STUB_ABANDON=1 zellij_run 'true' 2>/dev/null || rc=$?
+[ "$rc" -eq "$anchor_host_rc_no_result" ] || fail "a closed pane should report no-result, got $rc"
+ok "zellij: a pane closed without writing reports no-result"
+
+# --- selection: inside zellij, for both modes, behind tmux and ahead of the
+# rest; passed over where zellij is too old to name the pane it opened, or
+# sits on Windows with no wsl.exe to reach back through
+zellij_selected() {
+  ( PATH="${ZJ_PATH:-$zjbin:$PATH}" TMUX="${ZJ_TMUX:-}" ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' \
+      AGTERM_SESSION_ID='' ZELLIJ="$1" WSL_DISTRO_NAME="${ZJ_DISTRO:-}" WSLENV="${ZJ_WSLENV:-}" \
+      bash -c "source '$here/../scripts/lib/review-host.sh'; anchor_review_host \"\$1\" \"\$2\"" _ "${2:-diff}" "${3:-}" </dev/null )
+}
+[ "$(zellij_selected 0)" = zellij ]         || fail "a zellij session should select the zellij host"
+[ "$(zellij_selected 0 edit vi)" = zellij ] || fail "edit should reach the zellij host, as diff does"
+[ "$(zellij_selected '')" != zellij ]       || fail "zellij selected outside a zellij session"
+[ "$(ZELLIJ_STUB_OLD=1 zellij_selected 0)" != zellij ] || fail "zellij selected though it cannot name the pane it opens"
+ok "zellij: selected inside a session, for both modes, where zellij is new enough"
+
+mkdir -p "$work/zjtmuxbin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/zjtmuxbin/tmux"; chmod +x "$work/zjtmuxbin/tmux"
+[ "$(ZJ_PATH="$work/zjtmuxbin:$zjbin:$PATH" ZJ_TMUX=stub zellij_selected 0)" = tmux ] \
+  || fail "tmux should outrank zellij where a session is inside both"
+ok "zellij: tmux outranks it"
+
+[ "$(ZJ_PATH="$zjbin:/usr/bin:/bin" ZJ_DISTRO=Ubuntu ZJ_WSLENV=ZELLIJ zellij_selected 0)" != zellij ] \
+  || fail "zellij on Windows selected with no wsl.exe to run the review through"
+[ "$(ZJ_PATH="$wslbin:$zjbin:/usr/bin:/bin" ZJ_DISTRO=Ubuntu ZJ_WSLENV=ZELLIJ zellij_selected 0)" = zellij ] \
+  || fail "zellij on Windows should be selected where wsl.exe can run the review"
+ok "zellij: on Windows it is selected only where wsl.exe is on PATH"
 
 # --- iTerm2 keeps a split's command on its profile, so Cmd+D in the review pane
 # runs it again. The command runs the review once; any replay is a plain shell,
