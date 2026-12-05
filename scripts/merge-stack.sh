@@ -44,7 +44,7 @@
 #       blocked      the bottom CR's own gate blocks (STACK_STOP)
 #       decline      the stack can't land as one; STACK_MERGE_REASON says why
 #   STACK_STOP=<ref> <gate>     the lowest CR that can't land yet
-#   STACK_MERGE_REASON=<shape|fetch|untight|method|strict|no-gh-stack|unverifiable|conflicts>
+#   STACK_MERGE_REASON=<shape|fetch|untight|method|strict|no-gh-stack|local|unverifiable|conflicts>
 #   STACK_MERGE_DETAIL=<text>   the reason, for the user
 #   STACK_MERGE_PATH=<atomic|sequential>
 #   STACK_MERGE_REFS=<ref,...>  the CRs that would land, bottom to top
@@ -65,8 +65,12 @@
 # land:
 #   STACK_LANDED_CR=<ref> <merge sha> <url>   one per CR, in the order they landed
 #   STACK_LANDED=<ref,...>
-#   STACK_STOPPED=<ref> <gate>  sequential: a gate re-read before that CR's merge
-#                               blocked, so it and the CRs above stay open
+#   STACK_STOPPED=<ref> <gate|head-moved|target|cleanup>
+#                               sequential: that CR and the ones above stay open.
+#                               A gate re-read before its merge blocked; or its
+#                               head moved since the plan, or it doesn't target the
+#                               default branch (re-run plan); or the CR below landed
+#                               but its local cleanup stopped (CLEANUP_DETAIL)
 #   STACK_QUEUED=1              atomic: the stack went into the merge queue
 #   STACK_COMPLETE=<0|1>        every CR asked for landed
 #   TARGET_BRANCH, MERGE_SHA    the default branch, and the last commit landed
@@ -151,9 +155,12 @@ die() {
 kv() { sed -n "s/^$1=//p" <<<"$2" | head -1; }
 
 # gates <number> — merge-gates.sh on one CR of the stack, its output in `g`.
+# A read that fails after a CR has landed reports what landed, under exit 70.
 gates() {
-  if ! g=$(bash "$here/merge-gates.sh" --cr "$1" --stack-member "${repo_args[@]}" 2>&1); then
-    die "$(kv MERGE_GATES_ERROR "$g")" "$([[ "$(kv MERGE_GATES_AUTH "$g")" == 1 ]] && echo auth)"
+  local code=1
+  if ! g=$(bash "$here/merge-gates.sh" --cr "$1" --stack-member ${repo_args[@]+"${repo_args[@]}"} 2>&1); then
+    [[ ${#landed[@]} -eq 0 ]] || { emit_landed; code=70; }
+    die "$(kv MERGE_GATES_ERROR "$g")" "$([[ "$(kv MERGE_GATES_AUTH "$g")" == 1 ]] && echo auth)" "$code"
   fi
 }
 
@@ -216,7 +223,7 @@ decline() {
 cmd_plan() {
   local show rc=0 default order refs=() line depth ref br _t _d _c _r _m author flag title
   local -a m_ref=() m_num=() m_branch=() m_depth=() m_flag=() m_author=() m_title=() m_sha=() m_block=() m_squash=()
-  show=$(bash "$here/stack.sh" show "${repo_args[@]}") || rc=$?
+  show=$(bash "$here/stack.sh" show ${repo_args[@]+"${repo_args[@]}"}) || rc=$?
   if [[ $rc -ne 0 ]]; then
     die "$(kv STACK_ERROR "$show")" "$([[ "$(kv STACK_AUTH "$show")" == 1 ]] && echo auth)"
   fi
@@ -341,6 +348,15 @@ cmd_plan() {
     path=sequential
   fi
 
+  # Each merge checks out the default branch, so a CR above the bottom matches
+  # this checkout's gate only through its own local branch.
+  if [[ "$path" == sequential ]]; then
+    for ((i = 1; i <= through; i++)); do
+      git rev-parse --verify --quiet "refs/heads/${m_branch[i]}" >/dev/null \
+        || decline local "${m_ref[i]} has no local branch (${m_branch[i]}), so its gate would stop the land once the CR below merges; check it out and re-run"
+    done
+  fi
+
   if [[ "$path" == sequential && "$method" == merge ]]; then
     local conflicted heads=()
     for ((i = 0; i <= through; i++)); do heads+=("${m_sha[i]}"); done
@@ -402,7 +418,7 @@ landed=()
 
 emit_landed() {
   local IFS=,
-  echo "STACK_LANDED=${landed[*]}"
+  echo "STACK_LANDED=${landed[*]+${landed[*]}}"
 }
 
 cmd_land() {
@@ -451,7 +467,7 @@ land_sequential() {
     fi
 
     rc=0
-    out=$(bash "$here/merge.sh" --cr "${nums[i]}" --sha "${shas[i]}" --method "$method" --squash "$squash" "${repo_args[@]}" 2>&1) || rc=$?
+    out=$(bash "$here/merge.sh" --cr "${nums[i]}" --sha "${shas[i]}" --method "$method" --squash "$squash" ${repo_args[@]+"${repo_args[@]}"} 2>&1) || rc=$?
     if [[ $rc -ne 0 ]]; then
       [[ -z "$upper" ]] || retarget "$upper" "$source" >/dev/null || true
       emit_landed
@@ -478,10 +494,10 @@ land_sequential() {
 
 land_atomic() {
   local default=$1 i n=${#nums[@]} out rc view flag state merge_sha="" url branch err
-  local -a branches=() states=()
+  local -a branches=() states=() views=()
 
   if [[ $link -eq 1 ]]; then
-    local link_args=(link "${repo_args[@]}")
+    local link_args=(link ${repo_args[@]+"${repo_args[@]}"})
     [[ $allow_others -eq 0 ]] || link_args+=(--allow-others)
     rc=0
     out=$(bash "$here/stack.sh" "${link_args[@]}") || rc=$?
@@ -514,6 +530,7 @@ land_atomic() {
     view=$(gh pr view "${nums[i]}" --json url,title,state,mergedAt,mergeCommit 2>&1) \
       || die "merged, but could not read #${nums[i]} back: $view" "" 70
     states+=("$(jq -r '.state' <<<"$view")")
+    views+=("$view")
   done
   if [[ " ${states[*]} " != *" MERGED "* ]]; then
     echo "STACK_QUEUED=1"
@@ -525,7 +542,7 @@ land_atomic() {
   done
 
   for ((i = 0; i < n; i++)); do
-    view=$(gh pr view "${nums[i]}" --json url,title,mergedAt,mergeCommit)
+    view=${views[i]}
     url=$(jq -r '.url' <<<"$view")
     merge_sha=$(jq -r '.mergeCommit.oid // ""' <<<"$view")
     landed+=("#${nums[i]}")

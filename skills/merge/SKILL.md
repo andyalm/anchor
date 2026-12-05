@@ -108,6 +108,10 @@ in a stack, and whether the stack can land as one:
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge-stack.sh" plan [--repo <checkout>]
 ```
 
+`plan` reads the checked-out branch's stack and takes no `--cr`: when the user
+named a CR, go on with the stack only if `STACK_CURRENT` is that CR, and
+otherwise go to Step 1 with `--cr <n>`.
+
 `STACK_SIZE` under 2: the CR stands alone. Go to Step 1. A non-zero exit carries
 `MERGE_STACK_ERROR`; with `MERGE_STACK_AUTH=1` ask for fresh credentials, and
 otherwise report it and stop, since whether the CR is stacked is unknown.
@@ -152,6 +156,8 @@ line naming the repo and `STACK_CURRENT`. Then act on `STACK_MERGE`:
 - **`decline`** — the stack can't land as one, for the reason in
   `STACK_MERGE_DETAIL`. Say it in one line, never as a choice between methods,
   then ask whether to merge the bottom CR alone (`STACK_BOTTOM_ARGS`) or stop.
+  A `shape` decline, or a `fetch` one before the gates were read, carries no
+  `STACK_BOTTOM_ARGS`: report the reason and stop.
   `untight` and `conflicts` route to `/anchor:rebase`, which rebases the stack.
 
 Land with the arguments the chosen option names, word for word:
@@ -166,10 +172,12 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge-stack.sh" land <STACK_LAND_ARGS | STAC
   land, and the next CR's target was put back. Report `MERGE_STACK_ERROR` (with
   `MERGE_STACK_AUTH=1`, ask for fresh credentials) and run `plan` again to show
   where the stack stands.
-- **`STACK_STOPPED=<ref> <gate>`** — a gate re-read before that CR's merge
-  blocked, so it and the CRs above stay open. A running or pending pipeline is
-  watched and `plan` run again, which picks up at that CR; anything else is
-  reported as Step 1 would. An `approvals` stop on a CR the land just moved onto
+- **`STACK_STOPPED=<ref> <gate>`** — that CR and the ones above stay open. A gate
+  re-read before its merge blocked: a running or pending pipeline is watched and
+  `plan` run again, which picks up at that CR; any other gate is reported as
+  Step 1 would. `head-moved` (a new head since the plan) and `target` (it doesn't
+  target the default branch) are reported and `plan` run again; `cleanup` means
+  the CR below landed but its local cleanup stopped, so report `CLEANUP_DETAIL`. An `approvals` stop on a CR the land just moved onto
   the default branch is likely the move itself: a forge can reset approvals
   when a CR's target branch changes. Say so in the report, so the author asks
   for the approval again rather than looking for what changed in the CR.

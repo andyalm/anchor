@@ -77,7 +77,7 @@ events:
         happens with nothing of anchor's running, so a subscriber that has to
         account for those reconciles against the forge rather than waiting on
         this.
-      emitted_by: scripts/merge.sh
+      emitted_by: scripts/merge.sh, and scripts/merge-stack.sh for a GitHub stack landed in one operation
       fields:
         uri: the change request's web address
         title: its title, as the forge reports it

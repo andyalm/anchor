@@ -2,7 +2,7 @@
 
 Tracking status of the requirements declared in [`SPEC.md`](SPEC.md).
 
-**Last audit:** 2026-12-01
+**Last audit:** 2026-12-03
 **Spec version:** root SPEC.md (unversioned)
 **Plugin version:** 2.0.0
 **Coverage:** 367 Covered, 33 Partial, 11 Missing, 0 Contradicts (411 total)
@@ -51,7 +51,7 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 
 ### 2026-12-03 — Merge a stack as one (MERGE-20..23)
 
-STATUS.md updated: +4 IDs (MERGE-20..23, Covered), 408 total, 364 Covered.
+STATUS.md updated: +4 IDs (MERGE-20..23, Covered), 407 → 411, 363 → 367 Covered.
 `/anchor:merge` read one CR, so a stack landed one merge at a time, with the
 user retargeting each next CR (or trusting the forge to) and finding out only
 at the next merge whether it still applied. `scripts/merge-stack.sh plan` reads

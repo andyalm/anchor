@@ -58,6 +58,8 @@ EOF
 cat > "$scripts/merge-gates.sh" <<'EOF'
 #!/usr/bin/env bash
 n=$2
+# A read that fails once the CR has been retargeted, which is after the one below landed.
+[[ -f "$FX/fail-gates-$n" && -f "$STATE/target-$n" ]] && { echo "MERGE_GATES_ERROR=$(cat "$FX/fail-gates-$n")"; exit 1; }
 # A gate that changes once the CR is retargeted reads first, so it wins.
 [[ -f "$FX/gates-$n-after" && -f "$STATE/target-$n" ]] && cat "$FX/gates-$n-after"
 if [[ -f "$STATE/target-$n" ]]; then
@@ -212,7 +214,7 @@ all_green() {
 
 plan() { out=""; status=0; out="$(bash "$scripts/merge-stack.sh" plan --repo "$repo" 2>&1)" || status=$?; }
 land() { : > "$CALL_LOG"; out=""; status=0; out="$(bash "$scripts/merge-stack.sh" land "$@" --repo "$repo" 2>&1)" || status=$?; }
-reset_fx() { rm -f "$fx"/has-gh-stack "$fx"/rules "$fx"/queued "$fx"/fail-merge-* "$fx"/gates-*-after "$fx"/link-confirm; }
+reset_fx() { rm -f "$fx"/fail-gates-* "$fx"/has-gh-stack "$fx"/rules "$fx"/queued "$fx"/fail-merge-* "$fx"/gates-*-after "$fx"/link-confirm; }
 
 # --- plan: GitHub ---------------------------------------------------------------
 
@@ -230,6 +232,16 @@ expect MERGE_METHOD_LABEL "a merge commit for each CR" "stack label"
 expect STACK_LAND_ARGS "--path sequential --crs 1:$sha1,2:$sha2,3:$sha3 --method merge --squash 0" "land args"
 grep -q "^STACK_GATES=#2 clear ok success met reviewed resolved$" <<<"$out" || fail "gate row for #2"$'\n'"$out"
 ok "github: a green stack of merge-commit PRs lands one at a time"
+
+# Each merge checks out main, so a CR above the bottom needs its own local
+# branch for its gate to match once the one below has landed.
+git -C "$repo" branch --quiet -D b
+plan
+expect STACK_MERGE decline "a CR above the bottom has no local branch"
+expect STACK_MERGE_REASON local "names the missing branch"
+[[ "$(val STACK_BOTTOM_ARGS)" == "--path sequential --crs 1:$sha1"* ]] || fail "the bottom CR can still land alone"$'\n'"$out"
+git -C "$repo" branch --quiet b "$sha2"
+ok "github: a one-at-a-time land isn't offered past a CR with no local branch"
 
 printf '[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true}}]' > "$fx/rules"
 plan
@@ -391,6 +403,13 @@ rm -f "$fx"/gates-*-after "$state"/target-*; all_green
 gates 2 "0000000000000000000000000000000000000000" "" merge 0 a
 land --path sequential --crs "1:$sha1,2:$sha2,3:$sha3" --method merge --squash 0
 expect STACK_STOPPED '#2 head-moved' "a new head stops it"
+rm -f "$state"/target-*; all_green
+printf 'could not reach the forge' > "$fx/fail-gates-2"
+land --path sequential --crs "1:$sha1,2:$sha2,3:$sha3" --method merge --squash 0
+[[ "$status" == 70 ]] || fail "a failed gate read after a merge exits 70, got $status"$'\n'"$out"
+expect STACK_LANDED '#1' "what landed before the failed read"
+[[ "$(val MERGE_STACK_ERROR)" == "could not reach the forge" ]] || fail "the read's error"$'\n'"$out"
+rm -f "$fx"/fail-gates-*
 ok "github: a gate re-read before each merge stops the land, landing nothing past it"
 
 setup gitlab.com

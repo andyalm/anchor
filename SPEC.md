@@ -1098,11 +1098,12 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   requires a PR to be up to date with it), the system shall land the stack only
   through GitHub's atomic stack merge, and otherwise shall say why it can't and
   offer the bottom CR alone. A stack that branches is not offered.
-- **[MERGE-22]** Where the forge is GitHub and the gh-stack extension is
-  installed, the system shall land a whole stack through its atomic stack merge,
-  linking the stack first where GitHub doesn't hold it as one (STACK-08), and
-  shall check every PR's head against the one the gates read immediately before
-  it, since the stack merge has no head guard.
+- **[MERGE-22]** Where the forge is GitHub, the gh-stack extension is installed,
+  and every PR of the stack can land, the system shall land a linked stack
+  through its atomic stack merge, and shall link one GitHub doesn't hold as a
+  stack first (STACK-08) only where the repo's merge method rules out landing it
+  one CR at a time. It shall check every PR's head against the one the gates
+  read immediately before it, since the stack merge has no head guard.
 - **[MERGE-23]** When a stack lands one CR at a time, the system shall retarget
   the CR above onto the default branch before the merge below it deletes its
   base, shall read each CR's gates again before merging it, stopping where one
