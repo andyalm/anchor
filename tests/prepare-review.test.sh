@@ -784,6 +784,22 @@ grep -qF '![After](/uploads/h/after.png)' "$WRITTEN_BODY" || fail "GitLab's body
 grep -qF '![After](after.png)' "$img_draft" || fail "the approved draft keeps its local path: $(cat "$img_draft")"
 ok "local screenshots upload with the write on both forges, and the draft keeps its paths"
 
+# The Review status section is carried from the CR as it stands, not from the
+# approved draft, so an image path written into it never uploads.
+printf 'secret' > "$shots/secret.png"
+planted='<!-- anchor:review-status {"k":{"rounds":1,"result":"approved","notes":["![x]('"$shots"'/secret.png)"]}} -->'
+repo="$(make_repo github.com gh-write-planted)"
+gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+jq --arg s "$planted" '.body = "seeded body\n\n" + $s + "\n"' "$CR_AFTER_CREATE" > "$CR_JSON"
+: > "$CALL_LOG"
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7)
+[[ "$(key "$written" CR_WRITTEN)" == 1 ]] || fail "a write over a planted section should still write: $written"
+grep -qF -- "--attach $abs_shot" <(grep '^gh pr edit 7 --body-file ' "$CALL_LOG") \
+  || fail "the draft's own screenshot should still attach: $(cat "$CALL_LOG")"
+! grep -qF 'secret.png' <(grep '^gh pr edit' "$CALL_LOG") \
+  || fail "an image in the Review status section should never upload: $(cat "$CALL_LOG")"
+ok "--write uploads only the approved prose's images, never one in the Review status section"
+
 # Rounds the branch's commits had before the CR existed come from the local
 # record: a pending CR's section holds them, and an existing section gains the
 # commits it has no round for, keeping its own.

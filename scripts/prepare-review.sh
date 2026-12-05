@@ -492,19 +492,24 @@ if [[ "$do_write" -eq 1 ]]; then
       || { echo "PREPARE_ERROR=--status-section holds data that isn't JSON" >&2; exit 1; }
   fi
   rounds=$(jq -c --argjson cr "$fresh_rounds" '. + $cr' <<<"$carried_rounds")
+  # Only the approved prose's images upload. The Review status section is
+  # rebuilt from the CR as it stands, which anyone who can edit it can write
+  # to, so an image path in it is never read, let alone uploaded.
+  hosted_body="$(anchor_tmpfile cr-desc-hosted md)"
+  cp "$open_body" "$hosted_body"
+  host_err="$(anchor_tmpfile cr-images-err txt)"
+  anchor_host_body_images "$forge" "$hosted_body" "$(dirname "$open_body")" > "$host_err" \
+    || { echo "CR_WRITE_ERROR=nothing was written: $(cat "$host_err")"; exit 1; }
   write_body="$(anchor_tmpfile cr-desc-write md)"
   status_carried=0
   if [[ "$rounds" != '{}' ]]; then
     section_file="$(anchor_tmpfile cr-review-status-write md)"
     review_status_section "$rounds" > "$section_file"
-    review_status_splice "$open_body" "$section_file" > "$write_body"
+    review_status_splice "$hosted_body" "$section_file" > "$write_body"
     status_carried=1
   else
-    cp "$open_body" "$write_body"
+    cp "$hosted_body" "$write_body"
   fi
-  host_err="$(anchor_tmpfile cr-images-err txt)"
-  anchor_host_body_images "$forge" "$write_body" "$(dirname "$open_body")" > "$host_err" \
-    || { echo "CR_WRITE_ERROR=nothing was written: $(cat "$host_err")"; exit 1; }
   write_err=$(anchor_cr_write_description "$forge" "$cr_iid" "$write_body" ${ANCHOR_ATTACH_ARGS[@]+"${ANCHOR_ATTACH_ARGS[@]}"}) \
     || { echo "CR_WRITE_ERROR=the description write failed: $write_err"; exit 1; }
   echo "RESOLVED_VIA=$RESOLVED_VIA"

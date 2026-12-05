@@ -17,10 +17,13 @@
 #
 # What counts as a local image: the target of `![alt](path)`,
 # `![alt](<path with spaces>)`, or `<img src="path">` that isn't a url
-# (`scheme://`, `data:`) or a GitLab `/uploads/` path. A relative one resolves
-# against <ref-dir>, then the working directory, as gh resolves one. A target
+# (`scheme://`, `data:`) or a GitLab `/uploads/` or `/-/project/` path. A
+# relative one resolves against <ref-dir>, then the working directory, as gh
+# resolves one. A target
 # that names no file fails the whole call before anything uploads: written as it
-# stands, it ships as a broken image. A reference inside a code span or a fenced
+# stands, it ships as a broken image. So does a file that isn't an image or a
+# video by its extension, since publishing it is not what an image reference
+# asks for. A reference inside a code span or a fenced
 # code block is text the body quotes, not an image it shows, so it's skipped.
 #
 #   anchor_host_body_images <forge> <body-file> [<ref-dir>]
@@ -84,6 +87,10 @@ anchor_host_body_images() {
       return 1
     fi
     path="$(cd "$(dirname "$path")" && pwd -P)/$(basename "$path")"
+    case "$(tr '[:upper:]' '[:lower:]' <<<"$path")" in
+      *.png|*.jpg|*.jpeg|*.gif|*.webp|*.svg|*.mp4|*.mov) ;;
+      *) printf 'the body embeds %s, which is not an image, so it was not uploaded\n' "$ref"; return 1 ;;
+    esac
     refs+=("$ref")
     j=""
     for i in "${!paths[@]}"; do [[ "${paths[i]}" != "$path" ]] || { j=$i; break; }; done
@@ -125,10 +132,14 @@ anchor_host_body_images() {
   # as a whole link target, so `a.png` can't match inside `aa.png`.
   content=$(cat "$body"; printf x)
   content=${content%x}
+  # A link target with a space is a link only in angle brackets.
+  local target
   for i in "${!refs[@]}"; do
     ref=${refs[i]} url=${urls[${ref_file[i]}]}
-    content=${content//"]($ref)"/"]($url)"}
-    content=${content//"]($ref "/"]($url "}
+    target=$url
+    [[ "$url" != *" "* ]] || target="<$url>"
+    content=${content//"]($ref)"/"]($target)"}
+    content=${content//"]($ref "/"]($target "}
     content=${content//"src=\"$ref\""/"src=\"$url\""}
   done
   printf '%s' "$content" > "$body"

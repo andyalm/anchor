@@ -2218,9 +2218,10 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   system shall upload the image to the forge's own attachment store with the
   write and point the reference at the hosted copy, on GitHub as on GitLab,
   without a step in the forge's web UI and without hosting the image anywhere
-  whose deletion would break it, such as a branch. If a reference names no
-  file, or the upload cannot run, then the system shall write nothing and say
-  why.
+  whose deletion would break it, such as a branch. Only the text the author
+  approved is read for images; a Review status section carried from the CR is
+  not. If a reference names no file, or a file that isn't an image or a video,
+  or the upload cannot run, then the system shall write nothing and say why.
 
 ### EVENTS — Announcements to sibling plugins
 

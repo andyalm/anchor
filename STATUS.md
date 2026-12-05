@@ -51,7 +51,7 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 
 ### 2026-12-01 — Upload screenshots with the write on GitHub (FORGE-14)
 
-STATUS.md updated: +1 ID (FORGE-14, Covered), 405 total, 361 Covered.
+STATUS.md updated: +1 ID (FORGE-14, Covered), 406 → 407, 362 → 363 Covered.
 `/anchor:prepare-review` uploaded GitLab screenshots through the API but sent
 the user to the browser to drag GitHub ones in. `gh` 2.99.0's `--attach` uploads
 to the same user-attachments store, so `prepare-review.sh` now passes it on
