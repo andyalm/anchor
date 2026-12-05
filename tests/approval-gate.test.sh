@@ -63,8 +63,8 @@ step6=$(awk '/^## Step 6/{on=1} on' "$issue")
 if grep -n 'Yes (write)\|header `Disposition`' <<<"$step6"; then
   fail "issue's Step 6 still asks a chat disposition ahead of the review"
 fi
-first_launch=$(grep -n 'review-diff.sh' <<<"$step6" | head -1 | cut -d: -f1)
-first_ask=$(grep -n 'AskUserQuestion' <<<"$step6" | head -1 | cut -d: -f1)
+first_launch=$(grep -n 'review-diff.sh' <<<"$step6" | head -1 | cut -d: -f1 || true)
+first_ask=$(grep -n 'AskUserQuestion' <<<"$step6" | head -1 | cut -d: -f1 || true)
 [[ -n "$first_launch" ]] || fail "issue's Step 6 never launches the review"
 [[ -z "$first_ask" || "$first_launch" -lt "$first_ask" ]] \
   || fail "issue's Step 6 asks (line $first_ask) before it launches the review (line $first_launch)"

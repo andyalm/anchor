@@ -35,6 +35,7 @@ doesn't arrive.
 | [Reading a diff](/guides/reading-a-diff) | What a 2.0 diff shows you from the first `/anchor:commit`: the `(context).md` file, anchor's notes on the lines, and how to give the verdict | you, before your first `/anchor:commit` |
 | [Running a review](/guides/running-a-review) | The loop every review follows: probe, launch, what chat feedback does while it's open, and what each verdict means | `commit`, `prepare-review`, `review`, `issue`, `release` |
 | [When the review tool didn't grade it](/guides/review-fallback) | What an ungraded change gets instead of a *"you saw the diff, approve?"* prompt | `commit`, `prepare-review`, `review`, `issue`, `release` |
+| [Asking for approval of a draft](/guides/asking-for-approval) | What a chat question asking to publish a draft has to show, and why the review tool is asked first | `commit`, `prepare-review`, `issue`, `resolve-feedback` |
 | [Reading a reviewer's edits](/guides/reviewer-edits) | How to read the edits a reviewer makes in the working tree with revdiff's `e`, rather than as notes | `commit`, `prepare-review`, `review`, `issue`, `release` |
 | [What a review tool can show](/guides/review-palette) | Which markdown constructs revdiff and helix colour, which ones both do, and how to make a line in `(context).md` stand out or recede | maintainers writing `(context).md` and the size stack |
 | [Batch Editing](/guides/batch-editing) | How several issue, milestone, or reply edits are approved as one review: answering each item, then ending the batch | you, when a batch opens |
