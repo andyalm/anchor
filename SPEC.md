@@ -1236,6 +1236,12 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
 - **[ISSUES-14]** When the system sets a milestone's due date, it shall store the
   calendar date the reviewer approved, and shall report a stored date that
   differs from it.
+- **[ISSUES-15]** Where the user cannot set an issue's assignee, labels, and
+  milestone on the target project (below triage access on GitHub, below Planner
+  on GitLab), the system shall file the issue without them and say so with the
+  draft it presents for approval. Anyone who can see a project can file an
+  issue in it; a create that carries an assignee the forge refuses is reported
+  as failed after the issue already exists.
 
 ### BACKLOG — Backlog
 

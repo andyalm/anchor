@@ -178,6 +178,14 @@ Draft a concise imperative **title** (under 72 characters), then the body follow
 
 ## Step 5: Labels and milestone
 
+**First, whether the metadata is yours to set.** Anyone who can see a project can file an issue in it, but only someone with triage access can set its assignee, labels, or milestone, and `gh` fails a create over a refused assignee after the issue already exists. Ask once, retargeted per **Target repo** (`--forge <TARGET_FORGE> --project <TARGET_PROJECT> --host <TARGET_HOST>`):
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/forge-triage.sh"
+```
+
+`CAN_TRIAGE=0` → skip the rest of this step. The issue is filed with no assignee, label, or milestone, and the metadata line in Step 6 says `Labels: none · Milestone: none (no triage access to <project>; a maintainer sets these)`, so the author approves it knowing. `1` or `unknown` → carry on below.
+
 An issue lands in someone's triage queue, so its metadata is part of filing it. Read what the project actually defines rather than naming a label from memory — an invented name is how a repo ends up with `bugfix` sitting next to `bug`. The listing calls for both forges are in the bundled forge cookbook (`${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`), section "Labels and milestones".
 
 Both listings are pure-remote, so a resolved target needs no checkout — retarget per **Target repo**: `-R <TARGET_PROJECT>` on `gh label list` and `TARGET_PROJECT` substituted for `{owner}/{repo}` in the `gh api` path; `-R <TARGET_URL>` on `glab label list`, `--project <TARGET_PROJECT>` on `glab milestone list`, `--hostname <TARGET_HOST>` on both.
@@ -231,7 +239,7 @@ Then ask the user how to proceed with the `AskUserQuestion` tool. Use header `Di
 
 When a target resolved (see **Target repo**), retarget these off the cwd repo: add `-R <TARGET_PROJECT>` to the `gh issue` calls; on GitLab substitute the URL-encoded `TARGET_PROJECT` for `:fullpath` and add `--hostname <TARGET_HOST>` on the `glab api` calls, and `-R <TARGET_URL>` on `glab issue update`.
 
-Repeat `--label` per label; drop a metadata flag entirely where Step 5 settled on none.
+Repeat `--label` per label; drop a metadata flag entirely where Step 5 settled on none. On `CAN_TRIAGE=0` (Step 5) drop every one of them, `--assignee` included, and skip the GitLab `glab issue update` follow-up: the write is the title and the body.
 
 **On an update, back up the issue first.** Run `scripts/forge-backup.sh --kind issue --id <num> --expect-url <url>`, the url being the issue you linked when presenting the draft, as the cookbook's "Back up before an overwrite" describes, with the same retargeting. Write on `BACKUP_SAVED=1`; on a `BACKUP_ERROR=` line, surface it and stop.
 
