@@ -99,7 +99,9 @@ case "${1:-} ${2:-}" in
     # Land every PR's head onto main as one squash commit, and drop the branches.
     tip=$(git --git-dir="$BARE" rev-parse refs/heads/c)
     tree=$(git --git-dir="$BARE" rev-parse "$tip^{tree}")
-    landed=$(git --git-dir="$BARE" commit-tree "$tree" -p refs/heads/main -m squashed)
+    # The bare origin has no identity of its own, and a runner has no global one.
+    landed=$(git --git-dir="$BARE" -c user.name=forge -c user.email=forge@example.com \
+      commit-tree "$tree" -p refs/heads/main -m squashed)
     git --git-dir="$BARE" update-ref refs/heads/main "$landed"
     touch "$STATE/merged" ;;
   "pr edit") echo "$5" > "$STATE/target-$3" ;;
