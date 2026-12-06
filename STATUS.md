@@ -2,7 +2,7 @@
 
 Tracking status of the requirements declared in [`SPEC.md`](SPEC.md).
 
-**Last audit:** 2026-12-03
+**Last audit:** 2026-12-05
 **Spec version:** root SPEC.md (unversioned)
 **Plugin version:** 2.0.0
 **Coverage:** 367 Covered, 33 Partial, 11 Missing, 0 Contradicts (411 total)
@@ -48,6 +48,24 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 - **Needs decision (Partial)** — TARGET-05 (substring fallback or ask, given TARGET-10's reason for exact matching), REVIEW-12 (confirm GitLab's draft-notes batch on the target instances), RELEASE-03c (widen the files read, or name them in the spec), CI-10 (fold every GitLab pipeline per sha, or specify the newest), CONFIG-03 (`Refs:` on a trivial commit), CONFIG-16 (implement the base `anchor.<setting>` or narrow the spec), CONFIG-17 (forge keys for every artifact or CRs only; CONFIG-19's rationale depends on the answer).
 
 ## Audit history
+
+### 2026-12-05 — Deny a raw CR create or description write and route it to prepare-review (RULE-06 amended)
+
+STATUS.md updated: no new IDs, 411 total; RULE-06 amended. In beacon#58 a
+session rewrote a PR description with a raw `gh pr edit --body-file` for a
+change that existed only as uncommitted edits, and the PR merged describing code
+it didn't carry; `prepare-review` stops on that state, and only the ambient rule
+stood in the way. The `PreToolUse` guard now denies a raw CR create or
+description write as `[anchor:route-cr]`, naming `/anchor:prepare-review`, whose
+script does both writes. Title, label, milestone, base, reviewer, and draft-flag
+edits still pass, since batch edits and `/anchor:stack` make them and
+`prepare-review.sh` writes none of them. Three gaps in the guard closed with it:
+a `\`-continued `gh api` call lost its fields at the line break, the no-jq
+fallback never matched a command (it scanned the raw JSON, where no command
+position precedes one), and prose naming a command inside a quoted heredoc was
+denied as a call. Every call in a command is read, not only the first, so a
+read or a label edit ahead of a write no longer lets it through. This is the
+second rule of #142's deny set.
 
 ### 2026-12-03 — Merge a stack as one (MERGE-20..23)
 
@@ -140,22 +158,6 @@ answers, and which edits are worth proposing. Those edits go to `/anchor:issue`
 as one batch, so the survey still writes nothing. Closes #163 and covers the
 out-of-date half of #178. #178's mode prompt and milestone grouping are still
 open.
-
-### 2026-11-23 — Deny a raw CR create or description write and route it to prepare-review (RULE-06 amended)
-
-STATUS.md updated: no new IDs, 401 total; RULE-06 amended. In beacon#58 a
-session rewrote a PR description with a raw `gh pr edit --body-file` for a
-change that existed only as uncommitted edits, and the PR merged describing code
-it didn't carry; `prepare-review` stops on that state, and only the ambient rule
-stood in the way. The `PreToolUse` guard now denies a raw CR create or
-description write as `[anchor:route-cr]`, naming `/anchor:prepare-review`, whose
-script does both writes. Title, label, milestone, base, reviewer, and draft-flag
-edits still pass, since batch edits and `/anchor:stack` make them and
-`prepare-review.sh` writes none of them. Three gaps in the guard closed with it:
-a `\`-continued `gh api` call lost its fields at the line break, the no-jq
-fallback never matched a command (it scanned the raw JSON, where no command
-position precedes one), and prose naming a command inside a quoted heredoc was
-denied as a call. This is the second rule of #142's deny set.
 
 ### 2026-11-19 — Reword the Review box, and confirm a batch in its pane (DIFF-40, 42, 51; CONFIG-21; DIFF-46 retired)
 

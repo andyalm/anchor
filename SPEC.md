@@ -2347,9 +2347,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   level), and the API writes that do either — routed to `/anchor:release`; and a
   CR create or description write — `gh pr create` / `glab mr create`,
   `gh pr edit` with a body flag, `glab mr update` with a description flag
-  (`--attach` and `--fill` included), and the REST and GraphQL writes that do
-  either — routed to `/anchor:prepare-review`, whatever state the working tree is
-  in. A CR's title, labels, milestone, base, reviewers, and draft flag stay
+  (`--fill` included), either with `--attach`, and the REST and GraphQL writes
+  that do either — routed to `/anchor:prepare-review`, whatever state the
+  working tree is in. A CR's title, labels, milestone, base, reviewers, and draft flag stay
   editable directly. The remaining mutations are #142.
 
 ### UX — Interaction discipline

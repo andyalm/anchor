@@ -267,6 +267,10 @@ links the wrong thing.
 
 ## PR create (GitHub)
 
+`/anchor:prepare-review` runs this through `scripts/prepare-review.sh --open`.
+anchor's `PreToolUse` hook denies the raw call (`[anchor:route-cr]`), so the
+block below is what the script runs, not a step to take by hand.
+
 ```bash
 # 1. Write the body to a unique temp path (see above).
 # 2. Create the draft PR, assigned to you.
@@ -293,6 +297,10 @@ the setting as `DELETE_BRANCH_ON_MERGE` and offers the repo edit; `/anchor:merge
 passes `--delete-branch` regardless.
 
 ## MR create (GitLab)
+
+`/anchor:prepare-review` runs this through `scripts/prepare-review.sh --open`.
+anchor's `PreToolUse` hook denies the raw call (`[anchor:route-cr]`), so what
+follows is what the script runs, not a step to take by hand.
 
 `glab mr create -d` only accepts a `<string>` (or opens an interactive editor —
 undriveable from an agent), so use the API form for a file-sourced body:

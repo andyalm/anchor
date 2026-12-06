@@ -95,7 +95,21 @@ cmd=${cmd//$'\n'/;}
 # A command position: the start, after a separator or an opening `(` / `$(`, or
 # after a shell keyword that starts a command — then any VAR=value prefixes.
 pos='(^|[;&|(`]|\$\(|(^|[[:space:]])(do|then|else|exec|command|env|time))[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
-seg='([^;&|]*)'
+# A segment runs to the next separator outside quotes, so a title like "A & B"
+# doesn't end it before the flags after it. Its text is the second-to-last group.
+seg='(("[^"]*"|'"'"'[^'"'"']*'"'"'|[^;&|"'"'"'])*)'
+
+# segments <re>: the args of every call the rule matches, in `found`, not only
+# the first, so a read or a label edit ahead of a write doesn't let it through.
+segments() {
+  local rest=$cmd whole
+  found=()
+  while [[ "$rest" =~ $1 ]]; do
+    whole=${BASH_REMATCH[0]}
+    found+=("${BASH_REMATCH[${#BASH_REMATCH[@]}-2]}")
+    rest=${rest#*"$whole"}
+  done
+}
 
 # deny <rule> <what> <skill> <how the skill does it>
 deny() {
@@ -136,48 +150,51 @@ re="${pos}(gh|glab)[[:space:]]+release[[:space:]]+create([[:space:]]|$)"
 # gh workflow run: only a release workflow. A docs deploy or a lint rerun has no
 # skill, and the deny must never name one that can't do the job.
 re="${pos}gh[[:space:]]+workflow[[:space:]]+run${seg}"
-if [[ "$cmd" =~ $re ]]; then
-  args="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+segments "$re"
+for args in ${found[@]+"${found[@]}"}; do
   level="=[\"']?(major|minor|patch)([\"'[:space:]]|\$)"
   if [[ "$args" == *release* || "$args" =~ $level ]]; then
     deny_release "A raw release-workflow dispatch"
   fi
-fi
+done
 
 # The API spellings of the same two writes. A GET of a release passes.
 re="${pos}(gh|glab)[[:space:]]+api${seg}"
-if [[ "$cmd" =~ $re ]]; then
-  args="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+segments "$re"
+for args in ${found[@]+"${found[@]}"}; do
   releases="/releases([/?\"'[:space:]]|\$)"
   if [[ "$args" =~ $releases || "$args" == */dispatches* ]]; then
     if api_writes "$args"; then
       deny_release "A raw release write through the forge API"
     fi
   fi
-fi
+done
 
-# gh pr create / glab mr create
-re="${pos}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+create([[:space:]]|$)"
+# gh pr create / glab mr create, and their `new` aliases
+re="${pos}(gh[[:space:]]+pr|glab[[:space:]]+mr)[[:space:]]+(create|new)([[:space:]]|$)"
 [[ "$cmd" =~ $re ]] && deny_cr "A raw CR create"
 
-# A description edit: gh pr edit --body / -b / --body-file / -F, and glab mr
-# update --description / -d / --description-file, --attach (appends to the
-# description), or --fill / -f (rewrites it from the commits). Every other edit
-# flag passes.
+# A description edit: gh pr edit --body / -b / --body-file / -F, glab mr update
+# --description / -d / --description-file or --fill / -f (rewrites it from the
+# commits), and --attach on either (appends to the body). Every other edit flag
+# passes.
 re="${pos}(gh[[:space:]]+pr[[:space:]]+edit|glab[[:space:]]+mr[[:space:]]+update)${seg}"
-if [[ "$cmd" =~ $re ]]; then
-  args="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+segments "$re"
+for args in ${found[@]+"${found[@]}"}; do
   body='(^|[[:space:]])(--body|--body-file|-b|-F|--description|--description-file|-d|--attach|--fill|-f)([[:space:]=]|$)'
-  [[ "$args" =~ $body ]] && deny_cr "A raw CR description write"
-fi
+  # Only the flags count: a title or a label that mentions `-f` is a value.
+  flags=$args quoted="(\"[^\"]*\"|'[^']*')"
+  while [[ "$flags" =~ $quoted ]]; do flags=${flags/"${BASH_REMATCH[0]}"/Q}; done
+  [[ "$flags" =~ $body ]] && deny_cr "A raw CR description write"
+done
 
 # The API spellings. A create is a write to the collection (`…/pulls`,
 # `…/merge_requests`); a description edit is a write to one CR carrying a
 # `body` / `description` field. Its notes, discussions, blocks, and reviews are
 # paths below the CR and pass here.
 re="${pos}(gh|glab)[[:space:]]+api${seg}"
-if [[ "$cmd" =~ $re ]]; then
-  args="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+segments "$re"
+for args in ${found[@]+"${found[@]}"}; do
   end="([?\"'[:space:]]|\$)"
   collection="/(pulls|merge_requests)${end}"
   item="/(pulls|merge_requests)/[^/?\"'[:space:]]+${end}"
@@ -186,12 +203,15 @@ if [[ "$cmd" =~ $re ]]; then
     [[ "$args" =~ $collection ]] && deny_cr "A raw CR create through the forge API"
     [[ "$args" =~ $item && "$args" =~ $descfield ]] && deny_cr "A raw CR description write through the forge API"
   fi
-  # GraphQL: always a POST, so the mutation names the write.
+  # GraphQL: always a POST, so the mutation names the write. Matched up to its
+  # argument list, since updatePullRequestReview and …ReviewComment edit a
+  # review, not the description.
   if [[ "$args" == *graphql* ]]; then
-    [[ "$args" == *createPullRequest* ]] && deny_cr "A raw CR create through GraphQL"
-    [[ "$args" == *updatePullRequest* && "$args" =~ (^|[^A-Za-z])body[[:space:]]*: ]] \
+    create_m='createPullRequest[[:space:]]*\(' update_m='updatePullRequest[[:space:]]*\('
+    [[ "$args" =~ $create_m ]] && deny_cr "A raw CR create through GraphQL"
+    [[ "$args" =~ $update_m && "$args" =~ (^|[^A-Za-z])body[[:space:]]*: ]] \
       && deny_cr "A raw CR description write through GraphQL"
   fi
-fi
+done
 
 exit 0
