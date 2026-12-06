@@ -396,6 +396,7 @@ What each verdict leads to here:
 - **`changes-requested`** — fold in the comments and re-open on the revised draft, with the previous draft as the left-hand side rather than `CURRENT_DESC_PATH`: the description the forge holds is the comparison the first pass already answered.
 - **`rejected`** — nothing is written to the CR, and nothing falls back; say so and stop.
 - **`no-verdict`** with `raw.exitCode` `undecided` — ask Accept, Reject, or Reopen, and act on the answer as that verdict (`${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`).
+- **`no-verdict`** with `raw.exitCode` `sandboxed` — the agent's sandbox kept the pane from opening: run the identical launch again outside the sandbox, with no error banner (`${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md`).
 - **`incomplete`**, any other **`no-verdict`**, or no verdict line at all — nothing is written to the CR; take the fallback below.
 
 ### When the review didn't grade it (or there's no CR yet)
@@ -404,7 +405,7 @@ Three cases land here: no tool is installed, a review that came back without a u
 
 Walk the ladder in `${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md` with `DESC_DRAFT_PATH` as the artifact. This skill's artifact is a drafted document, so the changeset walk doesn't apply; the document rungs do.
 
-Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`), with this skill's options:
+Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`) as `${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md` sets out: alone in its message, after the draft is on screen, with the description as the `preview` of the option that writes it. This skill's options:
 
 - **Retry the review** — first, when the user can fix the cause.
 - **Copy only** — leave it for the user to paste into the web UI themselves. The only option on the `skip-deep-links` path, where no CR will exist to write to.
@@ -469,7 +470,7 @@ It rewrites the draft in place and reports `EXPANDED=<n>`. All-or-nothing: an un
 
 **3. Write the expanded body to the CR.** The `--open` above already landed the approved text, so this is the same write in both cases: it replaces that body with the expanded one, or updates a pre-existing CR.
 
-**Screenshots referenced by local path (GitLab) upload first.** `glab api --method POST projects/<id>/uploads --form "file=@local.png"` returns a `markdown` field pointing at a hosted URL — swap each local reference for its upload result in `DESC_DRAFT_PATH` before the write below, so the description lands with working images on the first try. See the forge cookbook's binary-upload recipe; the `-F`/`--form` distinction there is the part that bites.
+**Screenshots ride along with the write, on both forges.** Leave each one in the draft by its local path (`![After](./after.png)`, or `![After](<./Screen Shot.png>)` for a name with spaces). `--open` and `--write` upload every local image the body embeds and point the reference at the hosted copy: `gh --attach` on GitHub, the uploads API on GitLab. The draft keeps its local paths. Never tell the user to drag images into the browser. A `CR_CREATE_ERROR=nothing was opened: …` or `CR_WRITE_ERROR=nothing was written: …` that names an image (a path that names no file or no image, a `gh` older than 2.99.0, a failed GitLab upload) means nothing was written: fix the path, or name the `gh` upgrade, and run the step again. On GitHub the upload runs inside the `gh` write, so a `gh pr create failed` or `the description write failed` error can follow a PR that was opened or updated with the images that did upload: re-run `--write`, which retries them, since `--open` refuses a branch that already has a CR.
 
 Then write it:
 
@@ -528,8 +529,6 @@ Call it whether or not this flow pushed. It gates on the runs already reported, 
 ### The ordering dependency (when Step 2 captured one)
 
 On GitLab it is set in "Open the CR and write it", once the CR exists. On GitHub the ordering link is the stack, linked in that same step; beyond it, the Step 3 `Depends on #<num>` line is the only signal, so tell the user in the closing report that GitHub won't enforce the order. No predecessor captured (a single CR, or an independent one) → skip this entirely.
-
-> **On GitHub, one web-UI step remains:** `gh` exposes no equivalent upload endpoint, so screenshots embedded in the description must be dragged into the forge editor. After **Yes (write)** lands the body, open the CR in the browser, drop each PNG, and re-save — GitHub rewrites the local paths to hosted URLs. **On GitLab this step doesn't exist** — the "Write it" step above already uploaded each screenshot through `glab api --form` and wrote the description with hosted URLs, so there's nothing left to drag in.
 
 ### Announce what this run did
 

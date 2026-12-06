@@ -18,9 +18,12 @@
 #                          empty in `diff`.
 #   review_host_run <cmd>  run the `sh` command string, returning the command's
 #                          own status — or one of the reserved statuses below,
-#                          where the host never got it on screen. A host builds
-#                          its script with `anchor_host_launch_script`, which
-#                          carries the caller's after-command with it.
+#                          where the host never got it on screen. A host that
+#                          returns `anchor_host_rc_no_pane` first calls
+#                          `anchor_host_classify_open_failure "<its error>"`,
+#                          since the modes read that, not the status. A host
+#                          builds its script with `anchor_host_launch_script`,
+#                          which carries the caller's after-command with it.
 #
 # Hosts are ranked most direct first (`anchor_review_hosts`). One ranking serves
 # both modes; a host that serves only one says so itself, in its own
@@ -34,9 +37,30 @@
 # Statuses a host reports for its own failures rather than the command's, kept
 # apart so a caller can name the cause instead of quoting a status the command
 # never produced. Each is printed on stderr as well; a command returning the
-# same number is what that text disambiguates.
+# same number is what `anchor_host_open_failure` disambiguates.
 anchor_host_rc_no_result=124   # the host went away before the command reported
 anchor_host_rc_no_pane=125     # the host could not be opened, so nothing ran
+
+# Set by a host only when opening its pane failed. A program that actually ran
+# can exit 125 too. Keep its status separate from the host's launch diagnostic.
+anchor_host_open_failure=""
+anchor_host_classify_open_failure() {
+  anchor_host_open_failure=no-pane
+  if [[ -n "${CODEX_SANDBOX:-}" ]]; then
+    case "$1" in
+      *"Operation not permitted"*|*"Permission denied"*|*"(-1743)"*|*"application id \"com.googlecode.iterm2\""*"(-1728)"*)
+        anchor_host_open_failure=sandboxed ;;
+    esac
+  fi
+}
+
+anchor_host_no_pane_reason() {
+  if [[ "$anchor_host_open_failure" == sandboxed ]]; then
+    printf 'the review pane could not be opened from inside the agent sandbox (CODEX_SANDBOX=%s); run the same command again outside the sandbox' "$CODEX_SANDBOX"
+  else
+    printf 'the review pane could not be opened'
+  fi
+}
 
 # Where the hosts are listed for a user, named by every no-host message rather
 # than a list of its own that drifts from the set.
@@ -199,6 +223,7 @@ anchor_host_launch_script() {
 # the launch script to run in the same pane (see `anchor_host_launch_script`).
 anchor_host_run() {
   local cmd="$1" mode="${2:-diff}" editor="${3:-}" rc=0
+  anchor_host_open_failure=""
   anchor_host_after="${4:-}"
 
   # The seam the tests drive, and the escape hatch for a host anchor does not
@@ -212,6 +237,7 @@ anchor_host_run() {
   anchor_review_host_select "$mode" "$editor"
   if [[ -z "$anchor_resolved_host" ]]; then
     echo "review-diff.sh: nowhere to open a review from this session. Where a review can open, and how to name a terminal of your own: $anchor_review_hosts_doc" >&2
+    anchor_host_open_failure=no-pane
     return "$anchor_host_rc_no_pane"
   fi
   # Selection sourced the winner, so its review_host_run is in scope.

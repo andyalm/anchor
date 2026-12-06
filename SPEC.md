@@ -602,7 +602,8 @@ ready.
 - **[REVIEW-17]** Where the resolved CR was written by the invoking user, the
   system shall run a self-review: the round's edits are made in the user's
   checkout, which shall be on the CR head with nothing uncommitted and no
-  untracked file, the kept items
+  untracked file as `git status` counts one (a directory whose every file is
+  ignored is not one), the kept items
   land as one commit per round through `/anchor:commit`, and nothing is posted to
   the forge.
 - **[REVIEW-18]** When a self-review ends, the system shall offer a final
@@ -1083,6 +1084,31 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   Reading the gates shall go on past it, as past open threads (MERGE-10). Where
   every commit has been looked at, it shall say how many were approved only at
   commit and how many were last reviewed by a read-through (REVIEW-31).
+- **[MERGE-20]** When `/anchor:merge` runs on a CR that sits in a stack, the
+  system shall read every CR of the stack's gates and report them as one table,
+  one row per CR, and shall offer to land the CRs from the bottom up to the
+  lowest one a gate holds, as one confirmation, alongside landing the bottom CR
+  alone.
+- **[MERGE-21]** The system shall offer to land a stack only where it lands
+  without a rebase, a conflict, or a method other than the one the forge is
+  configured for (MERGE-11): every branch shall sit on the current head of the
+  one below, and each merge shall apply cleanly onto the merges before it.
+  Where a branch would have to be rewritten between two merges (a squash, a
+  GitHub rebase merge, GitLab's semi-linear method, or a GitHub base that
+  requires a PR to be up to date with it), the system shall land the stack only
+  through GitHub's atomic stack merge, and otherwise shall say why it can't and
+  offer the bottom CR alone. A stack that branches is not offered.
+- **[MERGE-22]** Where the forge is GitHub, the gh-stack extension is installed,
+  and every PR of the stack can land, the system shall land a linked stack
+  through its atomic stack merge, and shall link one GitHub doesn't hold as a
+  stack first (STACK-08) only where the repo's merge method rules out landing it
+  one CR at a time. It shall check every PR's head against the one the gates
+  read immediately before it, since the stack merge has no head guard.
+- **[MERGE-23]** When a stack lands one CR at a time, the system shall retarget
+  the CR above onto the default branch before the merge below it deletes its
+  base, shall read each CR's gates again before merging it, stopping where one
+  blocks, and shall put the CR above back on its base if the merge below is
+  refused, reporting the CRs that did land.
 
 ### RELEASE — Release
 
@@ -1159,7 +1185,12 @@ established before anything is proposed or written.
   returning once the run is queued shall not be reported as a release.
 - **[RELEASE-16]** Where the version manifest is generated from a canonical
   descriptor, the system shall bump the descriptor and regenerate rather than edit
-  the manifest.
+  the manifest. A plugin manifest for either host (`.claude-plugin/plugin.json`,
+  `.codex-plugin/plugin.json`) shall be read as the version manifest ahead of an
+  auxiliary package manifest, since the host keys the plugin's updates off it,
+  and either one shall defer to a descriptor carrying its own version. If both
+  the Codex manifest and its descriptor omit the version, the system shall
+  continue searching for a version manifest.
 - **[RELEASE-17]** Where the release model is `bump-commit`, the system shall shape
   the bump commit to the repo's prior convention and land it through
   `/anchor:commit` rather than running git commit and push itself.
@@ -1185,7 +1216,9 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   issue against its current body as baseline; otherwise it shall create a new
   issue.
 - **[ISSUES-02]** Before drafting, the system shall gather the why, consumer, and
-  acceptance criteria from the author.
+  acceptance criteria from the author, and shall not write acceptance criteria
+  the author has neither stated nor asked it to propose. Criteria it was asked to
+  propose shall be named as its proposal when the draft is presented.
 - **[ISSUES-03]** Where creating a new issue and it is unclear whether the need is
   already tracked, the system shall offer to survey issues via the `backlog` skill
   rather than searching the forge itself, and shall switch to the update path if
@@ -1221,6 +1254,10 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
 - **[ISSUES-14]** When the system sets a milestone's due date, it shall store the
   calendar date the reviewer approved, and shall report a stored date that
   differs from it.
+- **[ISSUES-15]** When the system has drafted a single issue, it shall open the
+  draft in a review tool (`edit` mode on a create, `diff` on an update) before
+  asking anything about writing it, and shall ask in chat only where the review
+  did not grade the draft.
 
 ### BACKLOG — Backlog
 
@@ -1687,7 +1724,13 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   through another plugin's launcher, and shall report `no-verdict` naming the
   missing piece where the viewer is absent or the session cannot be split.
   Reaching into a sibling plugin's file layout couples the review to a path that
-  plugin is free to change.
+  plugin is free to change. In both review modes, when a host reports that
+  the Codex sandbox refused to open the pane, the system shall return
+  `no-verdict` with `raw.exitCode` set to `sandboxed`. The caller shall
+  request permission to rerun the same review outside the sandbox, including
+  for batch reviews. Other pane launch failures shall report `no-pane`.
+  If the editor or viewer ran and exited 125, the system shall report its
+  tool error with exit code 125.
 - **[DIFF-28]** The system shall wait on an open review for as long as the
   reviewer takes, and shall end the wait early only on evidence that no result is
   coming — the pane closing without reporting one. A review is read and typed
@@ -2196,6 +2239,14 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   that saved it or by the skill that called it), so a
   write that lands on the wrong target, or that the user regrets, can be put
   back without depending on the forge keeping an edit history.
+- **[FORGE-14]** Where a CR description or issue body embeds a local image, the
+  system shall upload the image to the forge's own attachment store with the
+  write and point the reference at the hosted copy, on GitHub as on GitLab,
+  without a step in the forge's web UI and without hosting the image anywhere
+  whose deletion would break it, such as a branch. Only the text the author
+  approved is read for images; a Review status section carried from the CR is
+  not. If a reference names no file, or a file that isn't an image or a video,
+  or the upload cannot run, then the system shall write nothing and say why.
 
 ### EVENTS — Announcements to sibling plugins
 
@@ -2288,11 +2339,18 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[RULE-06]** When a Bash call is about to run a raw forge mutation that an
   `anchor` skill owns, the system shall deny it through a `PreToolUse` hook with a
   reason that opens with a stable per-rule marker and names the skill and the
-  script that skill publishes through. The script's own call shall pass, as
-  shall read-only calls and mutations no skill owns. Covered so far: a release
-  publish — `gh` / `glab release create`, `gh workflow run` on a release workflow
-  (named as one, or passed a semver level), and the API writes that do either —
-  routed to `/anchor:release`. The remaining mutations are #142.
+  script that skill writes through. The script's own call shall pass, as shall
+  read-only calls, mutations no skill owns, and text that only names a command
+  (the body of a quoted heredoc); a `\`-continued command shall be read as one
+  command. Covered so far: a release publish — `gh` / `glab release create`,
+  `gh workflow run` on a release workflow (named as one, or passed a semver
+  level), and the API writes that do either — routed to `/anchor:release`; and a
+  CR create or description write — `gh pr create` / `glab mr create`,
+  `gh pr edit` with a body flag, `glab mr update` with a description flag
+  (`--fill` included), either with `--attach`, and the REST and GraphQL writes
+  that do either — routed to `/anchor:prepare-review`, whatever state the
+  working tree is in. A CR's title, labels, milestone, base, reviewers, and draft flag stay
+  editable directly. The remaining mutations are #142.
 
 ### UX — Interaction discipline
 
@@ -2497,6 +2555,14 @@ govern what the user must have read before that happens.
   system records, not prose, and a prompt for it would come with every review
   round and every commit. Every write that carries the section shall go through
   one of the system's own scripts, so that a permission allow rule can name it.
+- **[CONFIRM-18]** Where the system asks for approval of a drafted artifact
+  through a chat question rather than a review tool, it shall carry the exact
+  text in the question itself (the `preview` of the option that publishes it,
+  with a link to the draft file where the text is too long to show in full), and
+  shall send the question alone, after the text has been presented and never in
+  the same batch of tool calls as the write that saves the draft. A question
+  dialog can cover the reply above it, so text presented only there is text the
+  user may not have seen when they answer.
 
 ### SANITIZE — Sanitizing what reaches a destination
 

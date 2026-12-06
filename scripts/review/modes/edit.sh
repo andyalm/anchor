@@ -55,7 +55,7 @@
 # afterwards — so a draft saved into a pane that was then closed is still the
 # reviewer's answer, where the exit status alone would have thrown it away.
 # Where nothing was saved, the causes ride out as named `raw.exitCode` values —
-# `unsaved`, `pane-closed`, `no-pane`, `no-host` — so a consumer can say what
+# `unsaved`, `pane-closed`, `no-pane`, `sandboxed`, `no-host` — so a consumer can say what
 # happened rather than quote a status the editor never returned.
 #
 # An editor carries one artifact, so a review with no drafted artifact (a
@@ -443,6 +443,13 @@ emit_review() {
   # editor's exit code names a step that never happened — the editor was never
   # asked, or was still running when its terminal went away — and leaves the
   # user with a status to interpret instead of the thing to do next.
+  if [[ -n "$anchor_host_open_failure" ]]; then
+    local reason
+    reason=$(anchor_host_no_pane_reason)
+    echo "review-diff.sh: $reason" >&2
+    editor_emit no-verdict "$anchor_host_open_failure" "$reason"
+    return
+  fi
   case "$rc" in
     0) ;;
     "$editor_rc_reject")
@@ -450,9 +457,6 @@ emit_review() {
       return ;;
     "$editor_rc_no_host")
       editor_emit no-verdict no-host "no way to open the editor"
-      return ;;
-    "$anchor_host_rc_no_pane")
-      editor_emit no-verdict no-pane "the review pane could not be opened"
       return ;;
     "$anchor_host_rc_no_result")
       # The pane went away before the editor could report its status. What the

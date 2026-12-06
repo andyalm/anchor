@@ -44,6 +44,7 @@
 #                             in one line with no flag: whether GitHub holds
 #                             them as one stack (no-gh-stack: it doesn't, and the
 #                             gh-stack extension that links them is missing)
+#   NATIVE_STACK_NUMBER=<n>   the linked stack's number on GitHub
 #
 # new:
 #   NEW_BRANCH, BASE_BRANCH, STACKED=<0|1>   (0: cut from the default branch)
@@ -369,7 +370,7 @@ cmd_show() {
   # shellcheck disable=SC2046  # PR numbers, one word each
   native_state $(jq -r '.nums[]' <<<"$chain")
   case "$native" in
-    linked:*) echo "NATIVE_STACK=linked" ;;
+    linked:*) printf 'NATIVE_STACK=linked\nNATIVE_STACK_NUMBER=%s\n' "${native#linked:}" ;;
     unlinked) if has_gh_stack; then echo "NATIVE_STACK=unlinked"; else echo "NATIVE_STACK=no-gh-stack"; fi ;;
   esac
 }

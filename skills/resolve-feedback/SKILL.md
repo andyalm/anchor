@@ -222,7 +222,8 @@ not these words or these lines:
    mode, the message verbatim (`${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`).
 4. Act on the verdict as the commit skill's "Review the pending changeset"
    section does: only `approved` commits; `rejected` stops with nothing
-   committed; `undecided` is asked about; any other `no-verdict` walks the
+   committed; `undecided` is asked about; `sandboxed` runs again outside the
+   agent's sandbox; any other `no-verdict` walks the
    fallback ladder with the message printed in the reply.
 5. Commit and push with `commit.sh --mode new --message-file <path>
    --reviewed-index <REVIEW_INDEX> --path <p>...` (plain push, since the branch
@@ -282,7 +283,10 @@ will appear on the thread, not a paraphrase of it.
 
 Then ask with `AskUserQuestion` (header `Replies`): **Post as drafted** /
 **Edit** (they say what to change; redraft and show it again) / **Skip
-replying** (leave the thread for a later round).
+replying** (leave the thread for a later round). Ask it as
+`${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md` sets out: in a message of
+its own after the table, with the reply verbatim as the `preview` of **Post as
+drafted**.
 
 This is not the Step 2 gate. Step 2 settles *what happens to each thread*
 while the words are still unwritten; approving a disposition is not approving

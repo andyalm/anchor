@@ -31,7 +31,7 @@ list below, and the list is closed:
 
 1. The resolved repo and CR, one line.
 2. The gate table — every row once they're green, or the rows checked so far plus
-   the one that blocked.
+   the one that blocked. For a stack, one row per CR.
 3. The merge confirmation, asked with `AskUserQuestion`.
 4. The one-line result, with the release next step where the repo has one.
 5. The pipeline the merge triggered, once it settles.
@@ -43,7 +43,9 @@ you read to reach one of them — a `KEY=value` line, a state that turned out fi
 ```mermaid
 %%{ init: { 'look': 'handDrawn' } }%%
 flowchart TD
-    Start(["/merge"]) --> Gates["merge-gates.sh"]
+    Start(["/merge"]) --> Plan["merge-stack.sh plan"]
+    Plan -->|one CR| Gates["merge-gates.sh"]
+    Plan -->|a stack| Stack["Step 0: land the stack"]
 
     subgraph "Step 1: Gates"
         Gates --> Block{GATE_BLOCKING}
@@ -81,6 +83,8 @@ orchestrator, enumerate:
 - `Confirm the merge`
 - `Merge and clean up`
 
+A stack keeps the same three: its plan is the gates, and its land is the merge.
+
 ## Target repo and CR
 
 **With no argument**, the helpers work on the repo backing the working directory
@@ -93,6 +97,95 @@ and the CR for its current branch. **With a CR number or URL**, pass the number 
 where the checkout lives rather than proceeding. `ambiguous` → ask with
 `AskUserQuestion` over `TARGET_CANDIDATES`. `cwd` (no match) → fall back to a
 substring-match against repos the session has touched.
+
+## Step 0: Is the CR one of a stack?
+
+A CR stacked on another can't land on its own: its target is the branch below
+it, not the default branch. So the first read is whether the checked-out CR sits
+in a stack, and whether the stack can land as one:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge-stack.sh" plan [--repo <checkout>]
+```
+
+`plan` reads the checked-out branch's stack and takes no `--cr`: when the user
+named a CR, go on with the stack only if `STACK_CURRENT` is that CR, and
+otherwise go to Step 1 with `--cr <n>`.
+
+`STACK_SIZE` under 2: the CR stands alone. Go to Step 1. A non-zero exit carries
+`MERGE_STACK_ERROR`; with `MERGE_STACK_AUTH=1` ask for fresh credentials, and
+otherwise report it and stop, since whether the CR is stacked is unknown.
+
+Otherwise the stack replaces Steps 1–3. The block's header documents every key.
+**The gates report as one table, one row per CR**, from `STACK_GATES` (the same
+states Step 1's table uses, `-` where that CR's read stopped first), led by the
+line naming the repo and `STACK_CURRENT`. Then act on `STACK_MERGE`:
+
+- **`offer`** — the CRs in `STACK_MERGE_REFS` can land now, with no rebase, no
+  conflict, and the method the forge is configured for. Where a `STACK_UNREVIEWED`
+  or `STACK_THREADS` line names a CR, ask about them once, together, as Step 1's
+  reviews and threads questions do (one line per commit or thread, prefixed with
+  its CR). Then confirm with `AskUserQuestion` (header `Merge`):
+
+  > Merge `#1`, `#2`, `#3` into `main` via `<MERGE_METHOD_LABEL>`?
+
+  Add to the question, in a clause each, only what applies: `STACK_MERGE_PATH=atomic`
+  lands them in one all-or-nothing operation (and `STACK_NEEDS_LINK=1` links
+  them as a GitHub stack first); `sequential` lands them one at a time from the
+  bottom, and moving each CR onto the default branch can reset its approvals;
+  `STACK_RETARGET` stays open, moved onto the default branch;
+  `STACK_OTHERS` are someone else's; `MERGE_METHOD_SETTING` leads it as Step 2
+  says. Three options:
+
+  1. **Merge the stack** — run `land` with `STACK_LAND_ARGS`.
+  2. **Merge only `<bottom>`** — run `land` with `STACK_BOTTOM_ARGS`.
+  3. **Don't merge** — stop.
+
+- **`bottom-only`** — `STACK_STOP` holds every CR above the bottom. A
+  `pipeline` stop on a running or pending pipeline resolves itself: watch that
+  CR's head (its `STACK_MEMBER` sha) as Step 1 does, then run `plan` again.
+  Any other stop: say what holds it, routing as Step 1 does for that gate, and
+  ask whether to merge the bottom CR alone (`STACK_BOTTOM_ARGS`) or stop.
+- **`blocked`** — the bottom CR's own gate holds the whole stack. Read that CR's
+  full gate block and act on it as Step 1 describes, then run `plan` again:
+
+  ```bash
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates.sh" --cr <n> --stack-member [--repo <checkout>]
+  ```
+
+- **`decline`** — the stack can't land as one, for the reason in
+  `STACK_MERGE_DETAIL`. Say it in one line, never as a choice between methods,
+  then ask whether to merge the bottom CR alone (`STACK_BOTTOM_ARGS`) or stop.
+  A `shape` decline, or a `fetch` one before the gates were read, carries no
+  `STACK_BOTTOM_ARGS`: report the reason and stop.
+  `untight` and `conflicts` route to `/anchor:rebase`, which rebases the stack.
+
+Land with the arguments the chosen option names, word for word:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge-stack.sh" land <STACK_LAND_ARGS | STACK_BOTTOM_ARGS> [--repo <checkout>]
+```
+
+- **Exit 66 with `CONFIRM_OTHERS`** — linking takes in someone else's PR. Ask,
+  and on yes run the same command with `--allow-others`.
+- **Exit 70** — the forge refused a merge. `STACK_LANDED_CR` lines say what did
+  land, and the next CR's target was put back. Report `MERGE_STACK_ERROR` (with
+  `MERGE_STACK_AUTH=1`, ask for fresh credentials) and run `plan` again to show
+  where the stack stands.
+- **`STACK_STOPPED=<ref> <gate>`** — that CR and the ones above stay open. A gate
+  re-read before its merge blocked: a running or pending pipeline is watched and
+  `plan` run again, which picks up at that CR; any other gate is reported as
+  Step 1 would. `head-moved` (a new head since the plan) and `target` (it doesn't
+  target the default branch) are reported and `plan` run again; `cleanup` means
+  the CR below landed but its local cleanup stopped, so report `CLEANUP_DETAIL`. An `approvals` stop on a CR the land just moved onto
+  the default branch is likely the move itself: a forge can reset approvals
+  when a CR's target branch changes. Say so in the report, so the author asks
+  for the approval again rather than looking for what changed in the CR.
+- **`STACK_QUEUED=1`** — the stack went into the merge queue. Say so; there's no
+  landed commit to watch yet.
+
+Then go to Step 4 with `MERGE_SHA`, and report as Step 5 does, naming every CR
+in `STACK_LANDED`: `Merged #1, #2, #3 into main (<method>) — <MERGE_SHA short>`.
 
 ## Step 1: Check the merge gates
 

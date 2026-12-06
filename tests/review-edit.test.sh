@@ -305,6 +305,13 @@ grep -q 'before anything was saved' "$work/err.txt"  || fail "the remedy should 
 untouched "a pane closed before a save"
 ok "edit: a closed review pane -> no-verdict, cause named rather than numbered, the draft file untouched"
 
+# An editor that ran can return the same number as a host launch failure.
+o=$(CODEX_SANDBOX=seatbelt EDITOR_STUB_RC=125 run --skill prepare-review --mode edit --files "$prior" "$draft"); j=$(json_of "$o")
+[ "$(verdict_of "$o")" = no-verdict ] && [ "$(jq -r .raw.exitCode <<<"$j")" = 125 ] \
+  || fail "an editor that ran and exited 125 should report its own error: $j"
+untouched "an editor that exited 125"
+ok "edit: an editor exiting 125 keeps its tool status"
+
 # But the pane closing after a save is not that case: the reviewer answered and
 # the answer is on disk, so it is graded like any other save rather than thrown
 # away with the terminal that was drawing it.

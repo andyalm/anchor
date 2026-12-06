@@ -77,7 +77,7 @@ events:
         happens with nothing of anchor's running, so a subscriber that has to
         account for those reconciles against the forge rather than waiting on
         this.
-      emitted_by: scripts/merge.sh
+      emitted_by: scripts/merge.sh, and scripts/merge-stack.sh for a GitHub stack landed in one operation
       fields:
         uri: the change request's web address
         title: its title, as the forge reports it
@@ -263,7 +263,7 @@ suite:
     hooks:
       emit-rules: SessionStart — Emits the plugin's ambient rules into the agent's context.
       hooks: 'Hook wiring: SessionStart→emit-rules; PreToolUse→route-to-skill (Bash).'
-      route-to-skill: PreToolUse — Denies a raw forge mutation an anchor skill owns and names the skill, starting with a release publish.
+      route-to-skill: PreToolUse — Denies a raw forge mutation an anchor skill owns and names the skill — a release publish, and a CR create or description write.
   # <<< shipyard:describe <<<
   examples:
     - label: "/anchor:commit"

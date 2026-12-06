@@ -284,7 +284,11 @@ start)
       || die "this checkout is at $(git rev-parse --short HEAD), not the CR head $(git rev-parse --short "$head"); switch to the CR's branch and pull first"
     git diff --quiet HEAD -- || die "this checkout has uncommitted changes; commit or stash them first, so a round's edits are the only changes in it"
     [[ ! -e "$root/$TABLE" ]] || die "$TABLE already exists in $root; a previous round didn't finish (review-round.sh finish)"
-    untracked=$(git -C "$root" -c core.quotePath=false ls-files --others --exclude-standard --directory | paste -sd, - | sed 's/,/, /g')
+    # Ask what git status asks. ls-files --directory reports a directory whose
+    # every file is ignored as untracked; status doesn't, and still collapses a
+    # wholly untracked directory into one entry. -z keeps paths unquoted.
+    untracked=$(git -C "$root" status --porcelain -z --untracked-files=normal \
+      | tr '\0' '\n' | sed -n 's/^?? //p' | paste -sd, - | sed 's/,/, /g')
     [[ -z "$untracked" ]] || die "this checkout has untracked files ($untracked); commit, stash, or remove them first, so a round's edits are the only changes in it"
   fi
   if [[ -z "$ledger" ]]; then

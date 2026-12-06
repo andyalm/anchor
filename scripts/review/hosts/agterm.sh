@@ -69,6 +69,7 @@ review_host_run() {
     --size-percent 95 2>&1) || {
     echo "review-diff.sh: could not open an agterm overlay: $out" >&2
     rm -f "$sentinel" "$launch"
+    anchor_host_classify_open_failure "$out"
     return "$anchor_host_rc_no_pane"
   }
   agterm_status blocked --auto-reset

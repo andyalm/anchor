@@ -68,9 +68,16 @@
 # non-zero; an authentication failure is marked MERGE_GATES_AUTH=1 so the caller
 # asks for fresh credentials instead of retrying.
 #
+# --stack-member reads a CR of a stack /anchor:merge is landing whole
+# (scripts/merge-stack.sh), whose branch needn't be the one checked out. The
+# checkout then matches it where its local branch is at the CR head, or, with no
+# local branch, where HEAD already holds that head: either way the code was seen
+# here. The tree still has to be clean.
+#
 # Usage:
 #   merge-gates.sh                         the CR for the current branch
 #   merge-gates.sh --cr 128                a named CR
+#   merge-gates.sh --cr 129 --stack-member a CR of the stack HEAD sits in
 #   merge-gates.sh --repo /path/to/checkout
 
 set -euo pipefail
@@ -87,6 +94,7 @@ source "$here/lib/review-status.sh"
 
 CTX_REPO=""
 cr=""
+stack_member=0
 # GitHub computes mergeability lazily and answers UNKNOWN until it has; a short
 # re-read settles most of those without handing the user a gate that says nothing.
 MERGEABLE_RETRIES="${MERGE_GATES_MERGEABLE_RETRIES:-3}"
@@ -95,6 +103,7 @@ MERGEABLE_DELAY="${MERGE_GATES_MERGEABLE_DELAY:-2}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --cr)   cr="${2:?--cr needs a value}"; shift 2 ;;
+    --stack-member) stack_member=1; shift ;;
     --repo) CTX_REPO="${2:?--repo needs a path}"; shift 2 ;;
     *) echo "MERGE_GATES_ERROR=unrecognized argument: $1" >&2; exit 64 ;;
   esac
@@ -172,6 +181,13 @@ fi
 
 # Merging a head this checkout hasn't seen lands code nobody reviewed here.
 local_head=$(git rev-parse HEAD)
+if [[ "$stack_member" == 1 ]]; then
+  if branch_head=$(git rev-parse --verify --quiet "refs/heads/$source_branch"); then
+    local_head=$branch_head
+  elif git merge-base --is-ancestor "$head_sha" HEAD 2>/dev/null; then
+    local_head=$head_sha
+  fi
+fi
 if [[ -n "$(git status --porcelain)" ]]; then
   local_state=dirty
 elif [[ "$local_head" != "$head_sha" ]]; then

@@ -95,6 +95,10 @@ choosing: ask, with `AskUserQuestion`, whether to send the items as they left
 them, stop, or reopen the review, and read the answer as `approved`, `rejected`,
 or another launch.
 
+On `no-verdict` with `raw.exitCode` `sandboxed`, request permission to rerun
+the same batch launch outside the sandbox. Keep the prepared items and skip
+the error banner for this retry.
+
 Where the probe says revdiff can't open (`REVIEW_AVAILABLE=0`), or the review
 comes back any other `no-verdict` or with no `REVIEW_RETURNED` line, nothing publishes:
 open and close the reply with the error banner from `review-fallback.md`, name
