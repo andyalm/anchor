@@ -736,6 +736,10 @@ once its description lands (`prepare-review`). Read the sets first — both CLIs
 take a **name**, so a value that isn't in the project's set is either an error or
 a brand-new label nobody asked for.
 
+Both skills ask `scripts/forge-triage.sh` before any of this. A contributor
+without triage access (`CAN_TRIAGE=0`) can't set a label or a milestone, so the
+skill sets none and says so.
+
 ```bash
 # GitHub — labels, then milestones
 gh label list --limit 100 --json name,description
