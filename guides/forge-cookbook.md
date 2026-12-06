@@ -736,9 +736,12 @@ once its description lands (`prepare-review`). Read the sets first — both CLIs
 take a **name**, so a value that isn't in the project's set is either an error or
 a brand-new label nobody asked for.
 
-Both skills ask `scripts/forge-triage.sh` before any of this. A contributor
-without triage access (`CAN_TRIAGE=0`) can't set a label or a milestone, so the
-skill sets none and says so.
+Both skills ask `scripts/forge-triage.sh` before any of this (`--kind cr` from
+`prepare-review`). A contributor it answers `CAN_TRIAGE=0` for can't set a label
+or a milestone, so the skill sets none and says so. GitHub draws the line at
+triage access for an issue and a PR alike. GitLab draws two: Planner for an
+issue, and Developer for an MR, whose outside author can edit its title and
+description but not its assignees, labels, or milestone.
 
 ```bash
 # GitHub — labels, then milestones

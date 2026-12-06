@@ -484,13 +484,13 @@ Report the write as one line once **Label it and set the milestone** below has r
 
 ### Label it and set the milestone
 
-**First, whether the metadata is yours to set.** A contributor can open a CR from a fork, but only someone with triage access to the project can label it or attach a milestone. Ask once, with `--repo <path>` when operating against a non-cwd repo:
+**First, whether the metadata is yours to set.** A contributor can open a CR from a fork, but only someone with triage access to the project (GitHub) or the Developer role on it (GitLab) can label it or attach a milestone. Ask once, with `--repo <path>` when operating against a non-cwd repo:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/forge-triage.sh"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/forge-triage.sh" --kind cr
 ```
 
-`CAN_TRIAGE=0` → skip this step: no listing, no backup, no edit. Say in the write report that the CR carries no labels or milestone because the user has no triage access to the project, and a maintainer sets them. `1` or `unknown` → carry on below.
+`CAN_TRIAGE=0` → skip this step: no listing, no backup, no edit. Say in the write report that the CR carries no labels or milestone because the user's access to the project doesn't let them set either, and a maintainer sets them. `1` or `unknown` → carry on below.
 
 A CR sits in the same triage queues an issue does, so give it the project's own labels and, where one fits, its milestone. Read the project's label set and its open milestones rather than naming one from memory — the listing calls are in the cookbook's "Labels and milestones" — then read what the CR already carries, which is what decides how much of it is yours to set:
 

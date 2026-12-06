@@ -13,10 +13,16 @@
 # in its own shape, and the threshold that reads as "can triage" has one right
 # answer per forge.
 #
-#   GitHub  viewerPermission of TRIAGE, WRITE, MAINTAIN, or ADMIN
-#   GitLab  an access level of Planner (15) or above, on the project or
-#           inherited from its group; a project the user isn't a member of
-#           reports neither, and reads as no
+#   GitHub  viewerPermission of TRIAGE, WRITE, MAINTAIN, or ADMIN, for an
+#           issue and a PR alike
+#   GitLab  on an issue, an access level of Planner (15) or above; on an MR,
+#           Developer (30) or above, since the author of an MR from outside
+#           the project can edit it but not its assignees, labels, or
+#           milestone. The level is the project's own or the one inherited
+#           from its group; a project the user isn't a member of reports
+#           neither, and reads as no
+#
+# --kind says which of the two is being written, and defaults to issue.
 #
 # Output lines (KEY=value, read from stdout):
 #   RESOLVED_VIA=<repo|cwd>
@@ -32,7 +38,8 @@
 # usage error.
 #
 # Usage:
-#   forge-triage.sh                                   # origin's project
+#   forge-triage.sh                                   # origin's project, an issue
+#   forge-triage.sh --kind cr                         # origin's project, a CR
 #   forge-triage.sh --forge github --project owner/repo
 #   forge-triage.sh --forge gitlab --project group/sub/project --host gitlab.example.com
 #   forge-triage.sh --repo /path/to/checkout
@@ -48,12 +55,14 @@ CTX_REPO=""
 forge=""
 project=""
 host=""
+kind=issue
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --forge)   forge="${2:-}";   shift 2 ;;
     --project) project="${2:-}"; shift 2 ;;
     --host)    host="${2:-}";    shift 2 ;;
+    --kind)    kind="${2:-}";    shift 2 ;;
     --repo)
       [[ -n "${2:-}" ]] || { echo "forge-triage.sh: --repo needs a path" >&2; exit 64; }
       CTX_REPO="$2"; shift 2 ;;
@@ -64,6 +73,12 @@ done
 case "$forge" in
   github|gitlab|"") ;;
   *) echo "forge-triage.sh: --forge must be github or gitlab, got: $forge" >&2; exit 64 ;;
+esac
+
+case "$kind" in
+  issue) gitlab_floor=15 ;;
+  cr)    gitlab_floor=30 ;;
+  *) echo "forge-triage.sh: --kind must be issue or cr, got: $kind" >&2; exit 64 ;;
 esac
 
 ctx_resolve_repo
@@ -100,12 +115,13 @@ case "$forge" in
     [[ -z "$host" ]] || args+=(--hostname "$host")
     if out=$(glab api "${args[@]}" 2>&1); then
       # The higher of the project's own level and the one inherited from its
-      # group. Neither is set on a project the user isn't a member of.
+      # group. Neither is set on a project the user isn't a member of, and
+      # the whole object is null for a caller who isn't signed in.
       if access=$(jq -r '[.permissions.project_access.access_level,
                           .permissions.group_access.access_level]
                          | map(select(. != null)) | max // 0' <<<"$out" 2>/dev/null) \
          && [[ "$access" =~ ^[0-9]+$ ]]; then
-        if [[ "$access" -ge 15 ]]; then can=1; else can=0; fi
+        if [[ "$access" -ge "$gitlab_floor" ]]; then can=1; else can=0; fi
       else
         access=""
         note="GitLab's answer for this project could not be read"

@@ -115,6 +115,32 @@ grep -qx 'glab api projects/:fullpath' "$CALL_LOG" \
   || fail "origin's project should be read as :fullpath: $(cat "$CALL_LOG")"
 ok "GitLab: Planner and above can set metadata, a Guest or a non-member cannot"
 
+# --- GitLab: an MR's metadata needs Developer (30) --------------------------
+for level in 15 20 25; do
+  run gitlab "{\"permissions\":{\"project_access\":{\"access_level\":$level},\"group_access\":null}}" --kind cr
+  [[ "$(key "$out" CAN_TRIAGE)" == 0 && "$(key "$out" TRIAGE_ACCESS)" == "$level" ]] \
+    || fail "level $level should not be able to set an MR's metadata; got: $out"
+  run gitlab "{\"permissions\":{\"project_access\":{\"access_level\":$level},\"group_access\":null}}" --kind issue
+  [[ "$(key "$out" CAN_TRIAGE)" == 1 ]] \
+    || fail "level $level should be able to set an issue's metadata; got: $out"
+done
+run gitlab '{"permissions":{"project_access":{"access_level":20},"group_access":{"access_level":30}}}' --kind cr
+[[ "$(key "$out" CAN_TRIAGE)" == 1 ]] || fail "a Developer through the group should set an MR's metadata; got: $out"
+run gitlab '{"permissions":{"project_access":null,"group_access":null}}' --kind cr
+[[ "$(key "$out" CAN_TRIAGE)" == 0 ]] || fail "a non-member should not set an MR's metadata; got: $out"
+ok "GitLab: an MR's metadata needs Developer, where an issue's needs Planner"
+
+run gitlab '{"permissions":null}'
+[[ "$(key "$out" CAN_TRIAGE)" == 0 && "$(key "$out" TRIAGE_ACCESS)" == 0 ]] \
+  || fail "a null permissions object should read as no; got: $out"
+ok "GitLab: a null permissions object reads as no"
+
+run github '{"viewerPermission":"TRIAGE"}' --kind cr
+[[ "$(key "$out" CAN_TRIAGE)" == 1 ]] || fail "TRIAGE should set a PR's metadata; got: $out"
+run github '{"viewerPermission":"READ"}' --kind cr
+[[ "$(key "$out" CAN_TRIAGE)" == 0 ]] || fail "READ should not set a PR's metadata; got: $out"
+ok "GitHub: the threshold is the same for a PR as for an issue"
+
 run gitlab '{"permissions":{"project_access":null,"group_access":null}}' \
   --forge gitlab --project group/sub/project --host gitlab.example.com
 grep -qx 'glab api projects/group%2Fsub%2Fproject --hostname gitlab.example.com' "$CALL_LOG" \
@@ -138,5 +164,9 @@ status=0
 ( cd "$work/github" && bash "$triage_sh" --forge bitbucket >/dev/null 2>&1 ) || status=$?
 [[ "$status" -eq 64 ]] || fail "an unknown forge should exit 64, got $status"
 ok "an unknown --forge is a usage error"
+status=0
+( cd "$work/github" && bash "$triage_sh" --kind epic >/dev/null 2>&1 ) || status=$?
+[[ "$status" -eq 64 ]] || fail "an unknown kind should exit 64, got $status"
+ok "an unknown --kind is a usage error"
 
 echo "PASS"

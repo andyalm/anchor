@@ -55,7 +55,8 @@ STATUS.md updated: +1 ID (PREPARE-29, Covered), 408 total, 364 Covered.
 `/anchor:prepare-review` listed the project's labels and milestones and tried
 to set them on every CR, which a contributor opening one from a fork cannot
 do. The skill now asks `scripts/forge-triage.sh` first, as `/anchor:issue`
-does (ISSUES-15), and skips the step with a line saying so. Skill prose only;
+does (ISSUES-15), with `--kind cr` since GitLab asks more for an MR's metadata
+than an issue's, and skips the step with a line saying so. Skill prose only;
 the script's cases are in `tests/forge-triage.test.sh`. Only the changed ID was
 read against the code in this refresh.
 
@@ -66,8 +67,10 @@ STATUS.md updated: +1 ID (ISSUES-15, Covered), 407 total, 363 Covered.
 GitHub refuses from a contributor with read access: the issue is created and
 the call then fails. `scripts/forge-triage.sh` reports whether the user can set
 that metadata, and the skill files the title and body alone where they can't,
-saying so with the draft. The GitHub answer was read against a real repo; the
-GitLab threshold (Planner, access level 15) is covered by the stub alone.
+saying so with the draft. The GitHub answer was read against a real repo. The
+GitLab thresholds (Planner, 15, for an issue; Developer, 30, for an MR, asked
+with `--kind cr`) and the `permissions` fields are GitLab's documented ones,
+and are covered by the stub alone: no run against a GitLab project yet.
 `tests/forge-triage.test.sh`. Only the changed ID was read against the code in
 this refresh.
 

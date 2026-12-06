@@ -466,7 +466,7 @@ check.
   milestones to the change request, adding to rather than replacing what the CR
   already carries, and asking the author where the choice is not clear.
 - **[PREPARE-29]** Where the user cannot set a CR's labels and milestone on the
-  project (below triage access on GitHub, below Planner on GitLab), the system
+  project (below triage access on GitHub, below Developer on GitLab), the system
   shall skip PREPARE-18 and say that it did. A contributor can open a CR from a
   fork (PREPARE-28) into a project whose labels are a maintainer's to set.
 - **[PREPARE-19]** Where the change request resolves an issue on its own forge, the
