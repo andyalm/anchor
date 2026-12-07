@@ -275,6 +275,7 @@ case "$1 ${2:-}" in
 esac
 [ "$1" = run ] || exit 0
 printf '%s\n' "$@" > "$ZELLIJ_STUB_ARGV"
+basename "$0" > "$ZELLIJ_STUB_ARGV.bin"
 printf '%s\n' "${ZELLIJ_SESSION_NAME:-}" > "$ZELLIJ_STUB_ARGV.session"
 [ -z "${ZELLIJ_STUB_FAIL:-}" ] || { echo "error: no active session" >&2; exit 1; }
 while [ "$1" != -- ]; do shift; done; shift
@@ -292,6 +293,8 @@ shift 3
 exec "$@"
 EOF
 chmod +x "$wslbin/wsl.exe"
+# The zellij on Windows, which WSL reaches only by its full name.
+cp "$zjbin/zellij" "$wslbin/zellij.exe"
 
 # $1 is the command. The WSL pair is the caller's to name and empty otherwise,
 # so the suite reads the same from a WSL shell as from any other.
@@ -308,7 +311,9 @@ zellij_run() {
 
 # The same, in a pane with an id and a terminal, which a file stands in for.
 # ZJ_SESSION is the name the pane was started with, ZJ_HOME the session it is
-# in now, and ZJ_SESSIONS what `zellij list-sessions` prints.
+# in now, and ZJ_SESSIONS what `zellij list-sessions` prints. The ZJ_ names are
+# the caller's to set, which shellcheck can't see from here.
+# shellcheck disable=SC2153
 zellij_run_in_session() {
   : > "$work/zellij-tty"
   rm -f "$work/zellij-argv.session"
@@ -349,12 +354,14 @@ ZJ_PATH="$wslbin:$zjbin:$PATH" ZJ_DISTRO=Ubuntu ZJ_WSLENV='USERPROFILE/p:ZELLIJ/
 [ "$rc" -eq 10 ] || fail "a review bridged through wsl.exe should return the command's status, got $rc"
 [ "$(sed -n '/^--$/,$p' "$work/zellij-argv" | sed -n '2,5p' | tr '\n' ' ')" = "wsl.exe -d Ubuntu -e " ] \
   || fail "the pane was not bridged into the session's distribution: $(tr '\n' ' ' < "$work/zellij-argv")"
+[ "$(cat "$work/zellij-argv.bin")" = zellij.exe ] || fail "from WSL, a zellij on Windows should be called as zellij.exe"
 ok "zellij: from WSL, a zellij on Windows runs the review through wsl.exe"
 
 # --- ZELLIJ set by a zellij inside WSL is not named in WSLENV, and needs no bridge
 ZJ_DISTRO=Ubuntu ZJ_WSLENV='USERPROFILE/p:ZELLIJ_PANE_ID' zellij_run 'true' \
   || fail "a zellij inside WSL should run the review"
 ! grep -qx 'wsl.exe' "$work/zellij-argv" || fail "a zellij inside WSL was handed wsl.exe"
+[ "$(cat "$work/zellij-argv.bin")" = zellij ] || fail "a zellij inside WSL should be called as zellij"
 ok "zellij: a zellij running inside WSL is not bridged"
 
 # --- a pane that never opened ran nothing, and says so
@@ -434,7 +441,10 @@ ok "zellij: tmux outranks it"
   || fail "zellij on Windows selected with no wsl.exe to run the review through"
 [ "$(ZJ_PATH="$wslbin:$zjbin:/usr/bin:/bin" ZJ_DISTRO=Ubuntu ZJ_WSLENV=ZELLIJ zellij_selected 0)" = zellij ] \
   || fail "zellij on Windows should be selected where wsl.exe can run the review"
-ok "zellij: on Windows it is selected only where wsl.exe is on PATH"
+mkdir -p "$work/wslonly"; cp "$wslbin/wsl.exe" "$work/wslonly/"
+[ "$(ZJ_PATH="$work/wslonly:$zjbin:/usr/bin:/bin" ZJ_DISTRO=Ubuntu ZJ_WSLENV=ZELLIJ zellij_selected 0)" != zellij ] \
+  || fail "zellij on Windows selected with no zellij.exe to call"
+ok "zellij: on Windows it is selected only where zellij.exe and wsl.exe are on PATH"
 
 # --- iTerm2 keeps a split's command on its profile, so Cmd+D in the review pane
 # runs it again. The command runs the review once; any replay is a plain shell,

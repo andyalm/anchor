@@ -23,6 +23,17 @@ zellij_host_from_wsl() {
   [[ ":${WSLENV:-}:" =~ :ZELLIJ(/[a-z]*)?: ]]
 }
 
+# The zellij CLI. From WSL a zellij on Windows is a Windows program, which WSL
+# runs only by its full name, and the session and pane it is asked about reach
+# it only through WSLENV, the resolved session name included.
+zellij_cli() {
+  if zellij_host_from_wsl; then
+    WSLENV="${WSLENV:+$WSLENV:}ZELLIJ_SESSION_NAME:ZELLIJ_PANE_ID" zellij.exe "$@"
+  else
+    zellij "$@"
+  fi
+}
+
 # The id output and `show-floating-panes --tab-id` both arrived in zellij 0.44,
 # so the action's own help answers for the version without parsing one. Asked
 # here rather than found out at launch, so an older zellij is passed over for
@@ -35,47 +46,48 @@ review_host_available() {
   case "$(uname -s 2>/dev/null || true)" in
     MINGW*|MSYS*|CYGWIN*) return 1 ;;
   esac
-  command -v zellij >/dev/null 2>&1 || return 1
   if zellij_host_from_wsl; then
+    command -v zellij.exe >/dev/null 2>&1 || return 1
     command -v wsl.exe >/dev/null 2>&1 || return 1
+  else
+    command -v zellij >/dev/null 2>&1 || return 1
   fi
-  zellij action show-floating-panes --help >/dev/null 2>&1
+  zellij_cli action show-floating-panes --help >/dev/null 2>&1
 }
 
 # Is the pane $1 still on screen? "Cannot tell" answers yes, for the reason
 # iterm2_pane_alive gives: abandoning a live edit costs the user their text.
 zellij_pane_alive() {
   local panes
-  panes=$(zellij action list-panes 2>/dev/null) || return 0
+  panes=$(zellij_cli action list-panes 2>/dev/null) || return 0
   awk -v id="$1" '$1 == id { found = 1 } END { exit !found }' <<<"$panes"
 }
 
 # A pane opened beside the calling one does not take the focus, and zellij
 # raises a tab's floating panes only for a new pane that does, so on a tab whose
 # floating panes are hidden the review would open out of sight. Raise them on
-# the review's own tab, never the one the user is looking at. Status 2 is
-# "already showing"; 1 is a tab with no floating pane yet, which is the review's
-# own pane a moment before it lands.
+# the review's own tab, never the one the user is looking at. The pane may not
+# be listed yet a moment after `zellij run` returns its id, so the tab lookup is
+# what waits; once the tab is found, showing its floating panes needs one call.
 zellij_pane_show() {
-  local id="${1#terminal_}" tab="" rc tries=0
-  tab=$(zellij action list-panes --tab --json 2>/dev/null \
-    | jq -r --arg id "$id" \
-        'first(.[] | select(.is_plugin == false and (.id | tostring) == $id) | .tab_id) // empty' \
-        2>/dev/null) || tab=""
-  [[ -n "$tab" ]] || return 0
-  while [[ "$tries" -lt 10 ]]; do
-    rc=0
-    zellij action show-floating-panes --tab-id "$tab" >/dev/null 2>&1 || rc=$?
-    [[ "$rc" -eq 1 ]] || return 0
+  local id="${1#terminal_}" tab="" tries=0
+  while [[ -z "$tab" && "$tries" -lt 10 ]]; do
+    tab=$(zellij_cli action list-panes --tab --json 2>/dev/null \
+      | jq -r --arg id "$id" \
+          'first(.[] | select(.is_plugin == false and (.id | tostring) == $id) | .tab_id) // empty' \
+          2>/dev/null) || tab=""
+    [[ -n "$tab" ]] && break
     sleep 0.2
     tries=$((tries + 1))
   done
+  [[ -n "$tab" ]] || return 0
+  zellij_cli action show-floating-panes --tab-id "$tab" >/dev/null 2>&1 || true
 }
 
 # The names of the running sessions, one a line. An exited session is listed
 # too, kept so it can be resurrected, and a command sent to one never returns.
 zellij_sessions_running() {
-  zellij list-sessions --no-formatting 2>/dev/null </dev/null \
+  zellij_cli list-sessions --no-formatting 2>/dev/null </dev/null \
     | sed -n '/(EXITED/!s/ \[Created.*//p'
 }
 
@@ -98,7 +110,7 @@ zellij_own_tty() {
 
 # The title the session $1 has for the pane with this pane's id.
 zellij_pane_title() {
-  ZELLIJ_SESSION_NAME="$1" zellij action list-panes --json 2>/dev/null </dev/null \
+  ZELLIJ_SESSION_NAME="$1" zellij_cli action list-panes --json 2>/dev/null </dev/null \
     | jq -r --arg id "${ZELLIJ_PANE_ID:-}" \
         'first(.[] | select(.is_plugin == false and (.id | tostring) == $id) | .title) // empty' \
         2>/dev/null
@@ -175,7 +187,7 @@ review_host_run() {
 
   # The paths reach the script as argv, so neither has to survive a round of
   # quoting in a shell of the pane's own.
-  pane=$(zellij run --floating --near-current-pane --close-on-exit \
+  pane=$(zellij_cli run --floating --near-current-pane --close-on-exit \
     --name 'anchor review' --width 90% --height 90% -x 5% -y 5% \
     -- ${run[@]+"${run[@]}"} "$launch" "$sentinel" 2>&1 </dev/null) || pane="error: $pane"
   if [[ ! "$pane" =~ ^terminal_[0-9]+$ ]]; then

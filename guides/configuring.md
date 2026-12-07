@@ -70,9 +70,8 @@ git config --global anchor.edit.tool hx        # drafts: three chords end the re
   switching to revdiff are each one key pair ([Ending a
   review](#ending-a-review)). Vim gets the same chords; another editor ends a
   review by saving or by its exit code.
-- **A host**: run Claude Code inside tmux, zellij, iTerm2, or agterm, so a review opens
-  beside the session instead of failing for want of a terminal ([Where a review
-  opens](#review-hosts)).
+- **A host**: run Claude Code in one of the [supported hosts](#review-hosts), so a
+  review opens beside the session instead of failing for want of a terminal.
 
 ## How a key is named :id=key-naming
 
@@ -531,10 +530,8 @@ issue body, release notes) opens the same way, in a scratch repo that holds the
 draft and `(context).md`.
 
 revdiff renders in a terminal, so this tool needs somewhere `anchor` can put
-one: a tmux popup inside tmux, a floating pane inside zellij, a split of the
-calling session on iTerm2, or an overlay on the calling session in agterm. It
-reaches exactly as far as an editor review does
-([Where a review opens](#review-hosts)). Where there is none, a revdiff review
+one ([supported hosts](#review-hosts)), and reaches exactly as far as an
+editor review does. Where there is none, a revdiff review
 reports `no-verdict` naming that rather than opening on nothing.
 
 #### Review config: `edit` :id=review-config-edit
@@ -586,7 +583,7 @@ happens, so the fix arrives with the failure. Rung 5 stays narrow to the VS Code
 family for the same reason the flags are read rather than guessed: an editor
 `anchor` doesn't know is a `core.editor` away.
 
-##### Where a review opens :id=review-hosts
+##### Supported hosts :id=review-hosts
 
 A terminal editor needs a terminal, and so does a diff viewer. Claude Code gives
 a plugin none, so `anchor` puts one up — and both kinds of review reach the same
@@ -595,7 +592,7 @@ set, in this order:
 | Host | When it's used |
 |---|---|
 | tmux popup | You're inside tmux. |
-| A zellij floating pane | You're inside zellij 0.44 or later. It opens on the tab the session is in, even when you're looking at another, and closes when you quit. From WSL under a zellij running on Windows, the pane runs the review through `wsl.exe`, which needs `ZELLIJ` named in `WSLENV`. Not from Git Bash. |
+| A zellij floating pane | You're inside zellij 0.44 or later. It opens on the tab the session is in, even when you're looking at another, and closes when you quit. From WSL under a zellij running on Windows, `anchor` calls `zellij.exe` and the pane runs the review through `wsl.exe`. Both need to be on the `PATH`, and `WSLENV` has to name `ZELLIJ`, `ZELLIJ_SESSION_NAME`, and `ZELLIJ_PANE_ID`, so the session and pane reach the WSL shell. Not from Git Bash. |
 | A blocking GUI editor's own window | `edit` reviews only — the editor draws its own window, so no terminal is needed. |
 | An iTerm2 split | The calling session can be named — sideways on a wide window, below on a narrow one, and closed again when you quit. |
 | An agterm overlay | The calling session can be named (`AGTERM_SESSION_ID`) and `agtermctl` is on `PATH`. A floating panel over that session, opened in place without switching tabs and closed again when you quit. While it waits, the session's sidebar row shows the blocked status. |
