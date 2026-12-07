@@ -2315,7 +2315,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 
 - **[RULE-01]** When a session starts, the system shall inject its ambient rules
   into context via the `SessionStart` hook, expanding `${CLAUDE_PLUGIN_ROOT}`
-  placeholders to real paths.
+  placeholders to real paths and omitting a rule's leading YAML frontmatter.
+  Each rule file shall open with `trigger: always_on` frontmatter, so a harness
+  that loads `rules/*.md` natively (Antigravity) applies it in every session.
 - **[RULE-02]** The system shall omit AI/tooling attribution trailers from
   commits and forge artifacts, adding only a Refs trailer when a ticket is
   mentioned.

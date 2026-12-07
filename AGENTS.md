@@ -35,7 +35,8 @@ whether the host ships `sha1sum`.
 ```text
 plugin.yml                canonical descriptor — manifest, marketplace entry, docs previews
 skills/<name>/SKILL.md    one skill per lifecycle step; the prompt is the implementation
-rules/                    ambient rules injected into every session by hooks/emit-rules.sh
+rules/                    ambient rules injected into every session by hooks/emit-rules.sh;
+                          each opens with `trigger: always_on` frontmatter, stripped on emit
 scripts/                  the deterministic helpers the skills shell out to
 scripts/lib/              sourced-only helpers (context resolution, portable temp paths)
 scripts/review/modes/     one adapter per review mode (edit.sh, diff.sh)
