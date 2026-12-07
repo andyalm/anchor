@@ -37,7 +37,7 @@ the turn ends with nothing left running.
 | `REVIEW_TOOL_SOURCE=default` | anchor picked the editor, not the user. Add the configuration hint from `execute-quietly.md` under "when anchor picked the tool"; `REVIEW_TOOL` names the editor about to open. `required` is a `diff` review's revdiff, which no key chooses, so it gets no hint |
 | `REVIEW_EDIT_AVAILABLE=0\|1` | Whether the fallback ladder may offer the editor rung. Carry it forward |
 | `REVIEW_PRELOADS=0` | The tool can't show preloaded notes. A review given `--notes` opens without them, so put them in the manifest, one line each with its `file:line` |
-| `REVIEW_HOST` | Open the manifest with one line saying where the review is, so a user who comes back to this pane later knows where to look: 👀 *the review is open in an iTerm2 split of this pane* (`iterm2`), *in a tmux popup over this pane* (`tmux`), *in an agterm overlay over this session* (`agterm`), *in an editor window, possibly behind this one* (`gui`), *wherever your `ANCHOR_HOST_RUNNER` puts it* (`launcher`) |
+| `REVIEW_HOST` | Open the manifest with one line saying where the review is, so a user who comes back to this pane later knows where to look: 👀 *the review is open in an iTerm2 split of this pane* (`iterm2`), *in a tmux popup over this pane* (`tmux`), *in a zellij floating pane on this pane's tab* (`zellij`), *in an agterm overlay over this session* (`agterm`), *in an editor window, possibly behind this one* (`gui`), *wherever your `ANCHOR_HOST_RUNNER` puts it* (`launcher`) |
 
 ## Put each note where the reader is already looking
 
@@ -100,7 +100,8 @@ When chat feedback arrives, reply with three things, then stop and wait:
 1. **Acknowledge the feedback.** Restate it in a line, so the user can see it
    landed as they meant it.
 2. **Say a review is still open.** Name the tool and where it is on screen (the
-   tmux popup, the iTerm2 split, the editor window), since that is the thing
+   tmux popup, the zellij floating pane, the iTerm2 split, the editor window),
+   since that is the thing
    they have to close.
 3. **Say the flow is halted** until both are in: the feedback from chat and the
    open review's result.

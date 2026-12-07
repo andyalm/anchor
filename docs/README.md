@@ -206,8 +206,8 @@ path of least resistance.
   `(context).md`, preloaded notes, and Review box carry the verdict, and it marks
   which diff side each annotation sits on. Without revdiff 1.14 or later, a diff
   review stops before it opens and names the install. It renders in a terminal,
-  so `anchor` opens it in one it hosts itself: a tmux popup, or an iTerm2 split
-  of the session you are in. With [helix](https://github.com/helix-editor/helix)
+  so `anchor` opens it in one it hosts itself, beside the session you are in
+  ([supported hosts](/guides/configuring?id=review-hosts)). With [helix](https://github.com/helix-editor/helix)
   for drafts, it is the
   [recommended setup](/guides/configuring?id=recommended-setup).
 

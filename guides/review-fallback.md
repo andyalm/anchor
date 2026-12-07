@@ -183,6 +183,6 @@ was nowhere to open a pane, close with what would give one rather than only the
 degradation:
 
 > No terminal to open revdiff in, so this was reviewed in chat. Run the session
-> inside tmux, iTerm2, or agterm and the next review opens beside it.
+> inside tmux, zellij, iTerm2, or agterm and the next review opens beside it.
 
 Once per flow, at the end, and never in place of doing the rung.

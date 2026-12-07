@@ -88,8 +88,8 @@ anchor_editor_compiled_default() {
   ) 2>/dev/null || true
 }
 
-# Does this session have somewhere to put a terminal — a tmux popup, the calling
-# iTerm2 session's split. Asked of the host selector with
+# Does this session have somewhere to put a terminal — a tmux popup, a zellij
+# floating pane, the calling iTerm2 session's split. Asked of the host selector with
 # no editor named, so resolution and launch cannot disagree about it, and so the
 # `gui` host — a window rather than a terminal — cannot answer for it.
 anchor_editor_terminal_host() {

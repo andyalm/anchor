@@ -224,7 +224,7 @@ revdiff 1.14 or later, from its install page
 (https://github.com/umputun/revdiff#installation). When the probe printed `REVIEW_UNUSABLE`, relay that line,
 which names the installed version and the upgrade. Otherwise, when `revdiff` is
 on `PATH`, say that there is nowhere in this session to open it (see the
-configuring guide's "Where a review opens"). Nothing has been examined or
+configuring guide's "Supported hosts"). Nothing has been examined or
 written yet, so there is nothing to clean up.
 
 ## Step 2: Read the description before the diff
