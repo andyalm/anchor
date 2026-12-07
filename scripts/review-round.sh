@@ -16,24 +16,21 @@
 # patches are what let one finding be reverted after the others have landed, and
 # what turns a single-hunk fix on someone else's CR into a suggestion.
 #
-# A round is reviewed in up to three passes, each seeded on its own. The read
+# A round is reviewed in up to two passes, each seeded on its own. The read
 # pass diffs from the merge base before anything is drafted, so the reviewer
 # reads the change as written and leaves notes of their own while the quality
 # agents examine it. The items pass diffs from the CR head, so the reviewer sees
 # only the round's drafts and decides each item without the CR's own change
-# around it. The whole pass diffs from the merge base, showing the CR as it will
-# land with the kept fixes in it. Each pass gets its own table and notes;
-# `finish` reads every pass's answers.
+# around it. Each pass gets its own table and notes; `finish` reads every pass's
+# answers. The change as it will land, with the kept fixes in it, is shown once,
+# by the commit review after the last round (REVIEW-24), never by a round: from
+# the second round on it is mostly fixes an earlier round's commit approved.
 #
 # On someone else's CR (a worktree round) nothing the round drafts will ship:
-# a kept fix posts as a suggestion the author may or may not take. So the items
-# pass there never shows a draft as code in the diff. Seeding it parks the
-# drafts: each applied item's note is placed on the CR-head line its fix
-# starts at, headed 💡, and carries the fix as text, and the worktree goes back
-# to the CR head, so the diff is the change as its author wrote it, which is
-# what ships. The recorded patches stay, so `suggest` still turns each into a
-# suggestion. There is no whole pass on a worktree round: the CR with
-# someone else's fixes in it is not a change anyone will merge.
+# a kept fix posts as a suggestion the author may or may not take. Its items
+# pass is the same diff from the CR head, so the reviewer sees the suggested
+# fixes and nothing else, each with its 💡 note saying why, and never the CR's
+# own change again.
 #
 # Rounds are counted. The first `start` writes a ledger (ROUND_LEDGER) holding
 # the size of the CR's own diff; each later `start` given that ledger is the next
@@ -50,19 +47,27 @@
 # `start --next-round` takes its base from the head the ledger's last round
 # reviewed, so the range is the commit(s) made on top of it (ROUND_BASE..ROUND_HEAD).
 #
+# A first round's `start` also says whether its head has been put up for review
+# in this repo before (ROUND_FIRST_REQUEST), from a list of heads kept in the git
+# common directory. The first time, the skill runs the quality agents without
+# asking; after that, the agents are a question again.
+#
 # Usage:
 #   review-round.sh start   --base <sha> --head <sha> (--worktree | --in-place) [--ledger <file>] [--repo <path>]
 #   review-round.sh start   --next-round --ledger <file> --head <sha> (--worktree | --in-place) [--repo <path>]
 #   review-round.sh record  --dir <round> --id <n>
 #   review-round.sh revert  --dir <round> --id <n>
-#   review-round.sh seed    --dir <round> --pass <read|items|whole> --items <items.json> [--title <heading, e.g. Review of <CR ref>: <CR title>>] [--cr-url <url>]
+#   review-round.sh seed    --dir <round> --pass <read|items> --items <items.json> [--title <heading, e.g. Review of <CR ref>: <CR title>>] [--cr-url <url>]
+#                           [--answers <answers.json>]
 #                           (--pass read takes no --items, and lists the CR's open review threads given --threads <OPEN_FEEDBACK_PATH>)
 #   review-round.sh read    --dir <round> --returned <notes.returned.json>
+#   review-round.sh tally   --dir <round> --returned <notes.returned.json>
 #   review-round.sh suggest --dir <round> --id <n> --forge <github|gitlab>
 #   review-round.sh files   --dir <round>
 #   review-round.sh finish  --dir <round>
 #   review-round.sh trend   --ledger <file>
 #   review-round.sh sizes   --ledger <file>
+#   review-round.sh progress --ledger <file> [--dir <round>]
 #
 # The items file `seed` reads, written by the skill:
 #   {"items": [{"id": 1, "slug": "<kebab-case>", "severity": "critical|suggestion",
@@ -75,8 +80,16 @@
 # would go on (proposed), numbered in the tree as it now stands; an old-side line
 # is numbered in the pass's base (the CR head, or the merge base). A site with no
 # line is a note on the whole file. A line in a file the pass doesn't change goes
-# in the table instead. On a worktree round's items pass, an applied item's sites
-# are taken from its recorded patch instead, numbered in the CR head.
+# in the table instead.
+#
+# The answers file `seed --answers` reads, written by the skill, answers the
+# questions the last pass's notes asked (REVIEW-40), in the order `read` listed
+# them:
+#   {"answers": [{"question": "<the note, verbatim>", "answer": "<the answer, and
+#                 what it changed>", "file": "<path>", "line": <n>}]}
+# `file` and `line` say where the question was asked, and are left out for one
+# asked in the table. The answers go in the table under the item rows, each
+# quoted, so a reviewer reads them before anything else in the pass.
 #
 # Output is KEY=value lines on stdout. A failure prints ROUND_ERROR=<message>
 # and exits non-zero rather than leaving a half-written round.
@@ -105,11 +118,11 @@ TABLE="(context).md"
 die() { echo "ROUND_ERROR=$*"; exit 65; }
 
 cmd="${1:-}"
-[[ -n "$cmd" ]] || { echo "usage: review-round.sh <start|record|revert|seed|read|suggest|files|finish|trend|sizes> ..." >&2; exit 64; }
+[[ -n "$cmd" ]] || { echo "usage: review-round.sh <start|record|revert|seed|read|tally|suggest|files|finish|trend|sizes> ..." >&2; exit 64; }
 shift
 
 CTX_REPO=""
-dir="" base="" head="" place="" next="" id="" items="" returned="" forge="" title="" ledger="" cr_url="" pass="" threads=""
+dir="" base="" head="" place="" next="" id="" items="" returned="" forge="" title="" ledger="" cr_url="" pass="" threads="" answers="" dry=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo)      CTX_REPO="${2:?--repo needs a path}"; shift 2 ;;
@@ -126,8 +139,10 @@ while [[ $# -gt 0 ]]; do
     --title)     title="${2:?--title needs text}"; shift 2 ;;
     --cr-url)    cr_url="${2:?--cr-url needs a URL}"; shift 2 ;;
     --ledger)    ledger="${2:?--ledger needs a file}"; shift 2 ;;
-    --pass)      pass="${2:?--pass needs read, items, or whole}"; shift 2 ;;
+    --pass)      pass="${2:?--pass needs read or items}"; shift 2 ;;
     --threads)   threads="${2:?--threads needs a file}"; shift 2 ;;
+    --answers)   answers="${2:?--answers needs a file}"; shift 2 ;;
+    --dry)       dry=1; shift ;;
     *) echo "review-round.sh: unknown argument: $1" >&2; exit 64 ;;
   esac
 done
@@ -141,8 +156,8 @@ set_state() {
 snapshot() { anchor_items_snapshot "$root" "$TABLE"; }
 
 # Each pass's answers are their own record: `finish` reads the read pass for the
-# notes the reviewer wrote unprompted, the items pass for the round's decisions,
-# and the whole pass for what it changed of them. Seeding the next pass, or
+# notes the reviewer wrote unprompted, and the items pass for the round's
+# decisions. Seeding the next pass, or
 # finishing, files the last pass's items and answers under its name.
 stash_pass() {
   local last
@@ -160,10 +175,6 @@ need_dir() {
 # Where a line of the round's tree sits in the CR head, or `null` for a line a
 # round edit wrote.
 map_line() { anchor_items_follow_line "$root" "$(state lastTree)" "$(state head)" "$1" "$2" null; }
-
-# Whether the round's drafts were parked out of the tree for a suggestions-only
-# items pass (a worktree round).
-parked() { [[ "$(jq -r '.parked // ""' "$dir/round.json")" == 1 ]]; }
 
 # Item <id>'s recorded change alone on top of the CR head, as a diff with
 # <context> lines of context, so its lines are numbered as the CR's reader sees
@@ -183,41 +194,6 @@ item_on_head() {
   return "$rc"
 }
 
-# A parked item's sites, one per hunk of its fix on the CR head, as a JSON
-# array: the first line the fix replaces, or the line an insertion follows. A
-# hunk in a file the fix adds has no line in the CR head, so it gets no site.
-parked_sites() {
-  awk '
-    /^--- / { old = ($2 == "/dev/null") ? "" : substr($2, 3) }
-    /^@@ / && old != "" {
-      split($2, o, ","); a = substr(o[1], 2) + 0
-      print old "\t" (a > 0 ? a : 1)
-    }' | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {file: .[0], line: (.[1] | tonumber), side: "new"})'
-}
-
-# A parked item's fix, as the words its note carries: where it would change the
-# CR, never the code. Code in a note reads badly beside the diff, and the user
-# reads each suggestion's exact text in the batch of comments that will post.
-parked_text() {
-  local hunks="$1" files count a b
-  files=$(grep -c '^+++ ' <<<"$hunks" || true)
-  count=$(grep -c '^@@ ' <<<"$hunks" || true)
-  if [[ "$files" -eq 1 && "$count" -eq 1 ]] && ! grep -q '^[-+][-+][-+] /dev/null' <<<"$hunks"; then
-    read -r a b < <(sed -n 's/^@@ -\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} .*/\1 \3/p' <<<"$hunks")
-    b=${b:-1}
-    if [[ "$b" -eq 0 ]]; then
-      printf 'Adds lines after line %s.' "$a"
-    elif [[ "$b" -eq 1 ]]; then
-      printf 'Changes line %s.' "$a"
-    else
-      printf 'Changes lines %s-%s.' "$a" "$((a + b - 1))"
-    fi
-  else
-    printf 'Changes %s places across %s file%s.' "$count" "$files" "$([[ "$files" -eq 1 ]] || echo s)"
-  fi
-  printf ' None of it is in this diff; its code is in the comments you approve before anything posts.'
-}
-
 # The ledger's rounds as a markdown table, one row per round.
 trend_table() {
   jq -r '
@@ -227,6 +203,31 @@ trend_table() {
       + (if .notes == null then "not read" else
           "\(.notes.kept) kept, \(.notes.changed) changed, \(.notes.dropped) dropped, \(.notes.added) new (\(.notes.lines) lines)" end)
       + " | +\(.edits.added) −\(.edits.removed) in \(.edits.files) files | \(.percent)% |")' "$1"
+}
+
+# Where the review stands, drawn as a clipboard (REVIEW-18, 24): a checked row
+# per finished round, then either the round in progress (given its --dir), a row
+# for the rounds that may follow, and the sign-off still to come, or, with no
+# round in progress, the sign-off; a > in the left margin points at the step at
+# hand. It is drawn here, not by
+# the skill, because its edges line up only when every row is padded to the
+# longest one. Every character in it is one column wide, so jq's codepoint
+# length is the width.
+progress_clipboard() {
+  jq -r --arg current "$2" '
+    def fill(c; n): reduce range(0; ([n, 0] | max)) as $_ (""; . + c);
+    def plural(n; w): "\(n) \(w)\(if n == 1 then "" else "es" end)";
+    ([.rounds[] | "  [x]  Round \(.n) · \(plural(.items.applied; "fix")) · +\(.edits.added) −\(.edits.removed)"]
+      + (if $current == "" then ["> [ ]  Sign-off"]
+         else ["> [ ]  Round \($current)", "       …", "  [ ]  Sign-off"] end)) as $rows
+    | ([$rows[] | length + 4] + [28] | max) as $w
+    | (($w - 12) / 2 | floor) as $k | ($w - 12 - $k) as $k2
+    | fill(" "; $k + 1) + "╭──────────╮",
+      "┌" + fill("─"; $k) + "┤ ▄▄▄▄▄▄▄▄ ├" + fill("─"; $k2) + "┐",
+      "│" + fill(" "; $k) + "╰──────────╯" + fill(" "; $k2) + "│",
+      ($rows[] | "│" + fill(" "; $w) + "│", "│ " + . + fill(" "; $w - 1 - length) + "│"),
+      "│" + fill(" "; $w) + "│",
+      "└" + fill("─"; $w) + "┘"' "$1"
 }
 
 # Each finished round, newest first, then the CR as the first round found it, as
@@ -248,6 +249,13 @@ trend)
   trend_table "$ledger"
   ;;
 
+progress)
+  [[ -n "$ledger" && -f "$ledger" ]] || { echo "review-round.sh progress needs the --ledger start printed" >&2; exit 64; }
+  current=""
+  if [[ -n "$dir" ]]; then need_dir; current=$(state n); fi
+  progress_clipboard "$ledger" "$current"
+  ;;
+
 start)
   [[ -z "$next" || ( -z "$base" && -n "$ledger" ) ]] \
     || { echo "review-round.sh start --next-round takes the --ledger of the rounds before it, in place of --base" >&2; exit 64; }
@@ -267,7 +275,7 @@ start)
   fi
   diff_base=$(git merge-base "$base" "$head") || die "no merge base between $base and $head"
   if [[ "$place" == worktree ]]; then
-    root="$(anchor_tmpdir anchor-review-tree)/tree"
+    root="$(anchor_edit_tmpdir anchor-review-tree)/tree"
     git worktree add --quiet --detach "$root" "$head" >/dev/null 2>&1 \
       || die "could not add a worktree at $head"
   else
@@ -276,7 +284,11 @@ start)
       || die "this checkout is at $(git rev-parse --short HEAD), not the CR head $(git rev-parse --short "$head"); switch to the CR's branch and pull first"
     git diff --quiet HEAD -- || die "this checkout has uncommitted changes; commit or stash them first, so a round's edits are the only changes in it"
     [[ ! -e "$root/$TABLE" ]] || die "$TABLE already exists in $root; a previous round didn't finish (review-round.sh finish)"
-    untracked=$(git -C "$root" -c core.quotePath=false ls-files --others --exclude-standard --directory | paste -sd, - | sed 's/,/, /g')
+    # Ask what git status asks. ls-files --directory reports a directory whose
+    # every file is ignored as untracked; status doesn't, and still collapses a
+    # wholly untracked directory into one entry. -z keeps paths unquoted.
+    untracked=$(git -C "$root" status --porcelain -z --untracked-files=normal \
+      | tr '\0' '\n' | sed -n 's/^?? //p' | paste -sd, - | sed 's/,/, /g')
     [[ -z "$untracked" ]] || die "this checkout has untracked files ($untracked); commit, stash, or remove them first, so a round's edits are the only changes in it"
   fi
   if [[ -z "$ledger" ]]; then
@@ -307,6 +319,21 @@ start)
   if [[ "$round_n" -gt 1 ]]; then
     echo "ROUND_PREVIOUS=$(jq -r '[.rounds[] | "\(.percent)%"] | join(", ")' "$ledger")"
   fi
+  # A first round asks whether this head has been put up for review here before.
+  # The first time, the quality agents run without the question (REVIEW-38a).
+  # The record is local and holds every head a review started on, whatever the
+  # review went on to record, so a review the user stopped still counts.
+  if [[ -z "$next" ]]; then
+    requests="$(cd "$(git rev-parse --git-common-dir)" && pwd)/anchor/review-requests"
+    head_sha=$(git rev-parse "$head")
+    if [[ -f "$requests" ]] && grep -qxF "$head_sha" "$requests"; then
+      echo "ROUND_FIRST_REQUEST=0"
+    else
+      mkdir -p "${requests%/*}"
+      echo "$head_sha" >> "$requests"
+      echo "ROUND_FIRST_REQUEST=1"
+    fi
+  fi
   ;;
 
 record)
@@ -326,12 +353,8 @@ revert)
   need_dir
   [[ -n "$id" ]] || { echo "review-round.sh revert needs --id" >&2; exit 64; }
   [[ -s "$dir/items/$id.patch" ]] || die "item $id has no recorded change to revert"
-  # A parked draft is no longer in the tree; dropping it is dropping its patch.
-  # One redrafted since the park is, and comes out as usual.
-  if ! parked || git -C "$root" apply -R --check "$dir/items/$id.patch" 2>/dev/null; then
-    git -C "$root" apply -R "$dir/items/$id.patch" 2>"$dir/revert.err" \
-      || die "item $id no longer reverts cleanly: $(head -1 "$dir/revert.err"); a later item edited the same lines"
-  fi
+  git -C "$root" apply -R "$dir/items/$id.patch" 2>"$dir/revert.err" \
+    || die "item $id no longer reverts cleanly: $(head -1 "$dir/revert.err"); a later item edited the same lines"
   rm -f "$dir/items/$id.patch"
   set_state lastTree "$(snapshot)"
   echo "REVERTED=$id"
@@ -342,18 +365,18 @@ seed)
   case "$pass" in
     read)  from=$(state diffBase) ;;
     items) from=$(state head) ;;
-    whole) from=$(state diffBase) ;;
-    *) echo "review-round.sh seed needs --pass read, items, or whole" >&2; exit 64 ;;
+    *) echo "review-round.sh seed needs --pass read or items" >&2; exit 64 ;;
   esac
-  [[ "$pass" != whole || "$(state place)" != worktree ]] \
-    || die "a round on someone else's CR has no whole pass: its fixes post as suggestions, so the CR with them in it is not what ships"
-  [[ "$pass" != items || "$(state place)" != worktree ]] || from=$(state diffBase)
   if [[ "$pass" == read && -z "$items" ]]; then
     items="$dir/read-items.json"
     echo '{"items":[]}' > "$items"
   fi
   [[ -n "$items" && -r "$items" ]] || { echo "review-round.sh seed needs a readable --items file" >&2; exit 64; }
   [[ -z "$threads" || -r "$threads" ]] || { echo "review-round.sh seed: --threads file not readable: $threads" >&2; exit 64; }
+  [[ -z "$answers" || -r "$answers" ]] || { echo "review-round.sh seed: --answers file not readable: $answers" >&2; exit 64; }
+  if [[ -n "$answers" ]] && ! jq -e '.answers | type == "array" and all(.[]; (.question | type == "string") and (.answer | type == "string"))' "$answers" >/dev/null 2>&1; then
+    die "--answers needs {\"answers\": [{\"question\", \"answer\"}]}: $answers"
+  fi
   now=$(snapshot)
   [[ "$now" == "$(state lastTree)" ]] || die "the tree changed since the last record; record or revert that change before seeding the notes"
   [[ "$pass" != read || "$now" == "$(state startTree)" ]] \
@@ -361,54 +384,16 @@ seed)
   stash_pass
   set_state pass "$pass"
   set_state from "$from"
-  if [[ "$pass" == items && "$(state place)" == worktree ]]; then
-    # Park the drafts: each applied item's fix moves into its note, and the
-    # tree goes back to the CR head, so the diff is what ships.
-    parked_items="$dir/items.parked.json"
-    cp "$items" "$parked_items"
-    for pid in $(jq -r '.items[] | select(.status == "applied") | .id' "$items"); do
-      [[ -s "$dir/items/$pid.patch" ]] || continue
-      if hunks=$(item_on_head "$pid" 0); then
-        sites=$(parked_sites <<<"$hunks")
-        text=$(parked_text "$hunks")
-      else
-        sites='[]'
-        text="Builds on another item's fix. None of it is in this diff; its code is in the comments you approve before anything posts."
-      fi
-      jq --argjson id "$pid" --argjson s "$sites" --arg t "$text" \
-        '.items |= map(if .id == $id then .sites = $s | .reason = (.reason + "\n\n" + $t) else . end)' \
-        "$parked_items" > "$parked_items.tmp"
-      mv "$parked_items.tmp" "$parked_items"
-    done
-    # Every other site was numbered in the tree with the drafts in it; once
-    # they're out, it is numbered in the CR head.
-    while IFS=$'\t' read -r ii si f l; do
-      [[ -n "$ii" ]] || continue
-      jq --argjson i "$ii" --argjson s "$si" --argjson l "$(anchor_items_follow_line "$root" "$now" "$(state head)" "$f" "$l")" \
-        '.items[$i].sites[$s].line = $l' "$parked_items" > "$parked_items.tmp"
-      mv "$parked_items.tmp" "$parked_items"
-    done < <(jq -r --slurpfile o "$items" '
-      [$o[0].items[] | select(.status == "applied") | .id] as $applied
-      | .items | to_entries[] | select(.value.id | IN($applied[]) | not) | .key as $i
-      | .value.sites | to_entries[] | select(.value.line != null and (.value.side // "new") == "new")
-      | "\($i)\t\(.key)\t\(.value.file)\t\(.value.line)"' "$parked_items")
-    # Everything the round drafted comes out at once, files it added included;
-    # the tree was checked to be the last recorded one above.
-    if [[ "$now" != "$(state startTree)" ]]; then
-      git -C "$root" diff --binary --no-renames "$(state startTree)" "$now" | git -C "$root" apply -R \
-        || die "could not take the drafts out of the review worktree at $root"
-    fi
-    set_state lastTree "$(state startTree)"
-    set_state parked 1
-    items="$parked_items"
-    now=$(snapshot)
-  fi
   lines="$dir/changed.tsv"
   anchor_items_changed_lines "$root" "$from" "$now" > "$lines"
   rows=$(jq -r '.items[] | .id as $id | .sites | to_entries[]
     | [$id, .key, .value.file, (.value.line // ""), (.value.side // "new")] | map(tostring) | join("\u001f")' "$items")
   anchors="$dir/anchors.tsv"; : > "$anchors"
   errors=()
+  # Each note's place in the diff, as `<file>\t<marker>\t<line>\t<id>` lines.
+  # revdiff keeps one note per place, and a second preloaded there replaces the
+  # first, which the read would then take as an item the reviewer dropped.
+  placed=""
   # A unit separator, not a tab: tabs are IFS whitespace, so an empty line field
   # would collapse into the next one.
   while IFS=$'\x1f' read -r iid k file line side; do
@@ -419,10 +404,18 @@ seed)
       continue
     fi
     if [[ -z "$line" ]]; then
-      printf '%s\t%s\t%s\tfile\t\n' "$iid" "$k" "$file" >> "$anchors"; continue
-    fi
-    if ! at=$(anchor_items_anchor "$lines" "$root" "$now" "$file" "$line" "$side"); then
+      at=$'file\t'
+    elif ! at=$(anchor_items_anchor "$lines" "$root" "$now" "$file" "$line" "$side"); then
       errors+=("#$iid $file:$line: $at"); continue
+    fi
+    # A note on an unchanged line of an unchanged file goes to the table, not the diff.
+    if [[ "$k" == 0 ]] && { [[ "$at" != " "$'\t'* ]] || anchor_items_file_changed "$lines" "$file"; }; then
+      other=$(awk -F'\t' -v p="$file"$'\t'"$at" '$1 "\t" $2 "\t" $3 == p { print $4; exit }' <<<"$placed")
+      if [[ -n "$other" ]]; then
+        errors+=("#$iid $file${line:+:$line}: shares its note's place with #$other, and revdiff keeps one note per place; move one")
+        continue
+      fi
+      placed+="$file"$'\t'"$at"$'\t'"$iid"$'\n'
     fi
     printf '%s\t%s\t%s\t%s\n' "$iid" "$k" "$file" "$at" >> "$anchors"
   done <<<"$rows"
@@ -481,13 +474,12 @@ This is the change request as written, before \`/anchor:review\` has drafted any
 leave a note on anything you'd change: each note becomes an item, and the agent drafts the fix.
 While you read, the quality agents examine the same diff; what they find joins your notes in
 the items pass, which shows only the drafted fixes."
-  elif [[ "$pass" == items ]] && parked; then
+  elif [[ "$pass" == items && "$(state place)" == worktree ]]; then
     yours=""
     [[ "$n_yours" == 0 ]] || yours=" ($n_yours from your notes)"
-    about="**This diff is what ships: the change request as its author wrote it.** None of the fixes
-\`/anchor:review\` suggests is in it. Each is a 💡 note on the line it's about, saying in words
-what it would change, so the author's change and the agent's suggestions never mix. The code
-of each suggestion comes after this, in the comments you approve before anything posts.
+    about="**This diff is only the fixes \`/anchor:review\` suggests, not the change request itself.**
+It starts from the change request's head, so the author's change isn't shown again: every line
+here is a suggestion. Each has a 💡 note saying why.
 $n_items item$plural for you$yours: $n_applied with a suggested fix, $(( n_items - n_applied )) without code.
 What you keep posts on the change request as a suggestion or a comment for its author to
 take or leave, and only once you approve the exact text."
@@ -497,27 +489,12 @@ take or leave, and only once you approve the exact text."
     about="**This diff is only what the agent drafted, not the change itself.**
 \`/anchor:review\` read this change request and has $n_items item$plural for you$yours: $n_applied drafted in the
 tree, $(( n_items - n_applied )) without code. This diff holds only those drafts, from the change request's head,
-so each item is decided on its own; the whole change comes next, with what you kept in it.
+so each item is decided on its own; the commit review comes next, with what you kept.
 Each item is a note in the diff and a row in the table below."
-  else
-    about="**This diff is what will land: the change request with the fixes you kept in it.**
-This is the whole change request with the $n_items item$plural you kept from \`/anchor:review\` in it,
-as it will land. Each kept item is a note in the diff and a row in the table below."
   fi
   n=$(state n)
   [[ "$n" == 1 ]] || about+="
 This is round $n: it looks only at what round $(( n - 1 ))'s commit changed."
-  if [[ "$pass" == read ]]; then
-    accept="the agent drafts a fix for each of your notes and each finding the quality agents confirm, then opens those drafts for you to decide"
-  elif [[ "$pass" == items ]] && parked; then
-    accept="the agent writes what you kept as suggestions and comments on the change request, and posts nothing until you approve the text"
-  elif [[ "$pass" == items ]]; then
-    accept="the agent takes out what you dropped and makes the changes you asked for, then opens the whole change with the fixes you kept"
-  elif [[ "$(state place)" == in-place ]]; then
-    accept="the agent makes the changes you kept or asked for, then opens the commit for you to approve"
-  else
-    accept="the agent drafts what you kept as suggestions and comments on the change request, and posts nothing until you approve the text"
-  fi
   repo_url=$(cd "$root" && anchor_repo_web_url)
   where="\`$(basename "$(state repo)")\`"
   [[ -z "$repo_url" ]] || where="[$(basename "$(state repo)")]($repo_url)"
@@ -526,7 +503,7 @@ This is round $n: it looks only at what round $(( n - 1 ))'s commit changed."
     [[ -z "$branch" ]] || where+=" on \`$branch\`"
   fi
   [[ -z "$cr_url" ]] || where+=" · [change request]($cr_url)"
-  sizes=$({ [[ "$pass" == read ]] || parked || git -C "$root" diff --numstat --no-renames "$(state startTree)" "$now" | anchor_size_row "this round"
+  sizes=$({ [[ "$pass" == read ]] || git -C "$root" diff --numstat --no-renames "$(state startTree)" "$now" | anchor_size_row "this round"
     size_rows "$(state ledger)"
   } | anchor_size_stack current)
   where+="
@@ -537,10 +514,10 @@ This file, \`(context).md\`, is the guide to the review; it leaves the tree when
 the review closes.
 $where
 
-$(anchor_review_box --answer "Leave a note on any line you'd change, or anywhere in this file for the change
-as a whole. Say what you want; you don't need to write the fix. Closing with no
-note besides \`approve\` means you found nothing to change." \
-  revdiff "$accept" "stop the review, and nothing is committed or posted")
+$(anchor_review_box \
+  --about "Note anything you'd change; you don't need to write the fix.
+Ask a question in a note." \
+  review-read revdiff "done, nothing to add" "done, stop the review")
 " > "$root/$TABLE"
     if [[ -n "$threads" ]] && [[ "$(jq length "$threads")" -gt 0 ]]; then
       jq -r '"## Open threads",
@@ -551,20 +528,26 @@ note besides \`approve\` means you found nothing to change." \
         "$threads" >> "$root/$TABLE"
     fi
   else
-    jq -r --arg applied "$(if parked; then echo "💡 suggested"; else echo "in the diff"; fi)" '.items[] | "| \(.id) | \(.slug) | \(.severity) | \({applied:$applied, proposed:"proposed", issue:"file an issue", leave:"leave it"}[.status]) | \(.finding | gsub("\\|"; "\\|") | gsub("\n"; " ")) |"' "$items" \
+    jq -r '.items[] | "| \(.id) | \(.slug) | \(.severity) | \({applied:"in the diff", proposed:"proposed", issue:"file an issue", leave:"leave it"}[.status]) | \(.finding | gsub("\\|"; "\\|") | gsub("\n"; " ")) |"' "$items" \
       | anchor_items_table "${title:-Review of a change request}" "$about
 This file, \`(context).md\`, is the guide to the review; it leaves the tree when
 the review closes.
 $where
 
-$(anchor_review_box --answer "Answer each item on its note in the diff, or on its row:
-- **Keep it**: leave the note as it is.
-- **Change it**: write what you want instead.
-- **Drop it**: delete the note, or answer \`drop\`. A fix in the tree comes back out.
-- **Something new**: add a note of your own anywhere." \
-  revdiff "$accept" "stop the round, and nothing is committed or posted")
+$(anchor_items_box revdiff)
 " \
         "| # | slug | severity | proposal | finding |" > "$root/$TABLE"
+  fi
+  # Each answer is quoted, so no line of it starts a table row the read would
+  # take for an item's.
+  if [[ -n "$answers" ]] && [[ "$(jq '.answers | length' "$answers")" -gt 0 ]]; then
+    jq -r '"## Answers to your questions",
+      "The agent'"'"'s answer to each question your notes asked in the last pass. Leave a note on one that leaves something open.",
+      (.answers[] | "",
+        "### ❓ " + (.question | gsub("\n"; " ")) + (if .file then " (`\(.file)\(if .line then ":\(.line)" else "" end)`)" else "" end),
+        "",
+        (.answer | rtrimstr("\n") | split("\n") | map(if . == "" then ">" else "> " + . end) | join("\n")))' \
+      "$answers" >> "$root/$TABLE"
   fi
   if [[ -s "$dir/far.jsonl" ]]; then
     jq -rs '"## Notes on unchanged files",
@@ -578,9 +561,12 @@ $(anchor_review_box --answer "Answer each item on its note in the diff, or on it
   exclude=$(git -C "$root" rev-parse --path-format=absolute --git-path info/exclude)
   mkdir -p "$(dirname "$exclude")"
   grep -qxF -- "/$TABLE" "$exclude" 2>/dev/null || printf '/%s\n' "$TABLE" >> "$exclude"
+  # How the items pass's confirm dialog counts the answers (DIFF-51).
+  printf 'bash %q tally --dir %q\n' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" "$dir" > "$dir/notes.tally"
   echo "NOTES=$dir/notes.md"
   echo "TABLE=$root/$TABLE"
   echo "NOTE_COUNT=$(jq length "$dir/notes.json")"
+  echo "ANSWER_COUNT=$(if [[ -n "$answers" ]]; then jq '.answers | length' "$answers"; else echo 0; fi)"
   echo "ROUND_FROM=$from"
   ;;
 
@@ -601,8 +587,8 @@ read)
   # Each returned line note's anchor on the CR's diff (crLine on crSide). A
   # new-side line maps to the CR head's numbering. An old-side line is numbered in
   # the pass's base: in the items pass that is the CR head, so it anchors on the
-  # CR diff's new side; in the read and whole passes it is the merge base, the
-  # CR diff's old side.
+  # CR diff's new side; in the read pass it is the merge base, the CR diff's old
+  # side.
   base_side=old
   [[ "$(jq -r '.from // ""' "$dir/round.json")" != "$(state head)" ]] || base_side=new
   mapped=$(jq -c '.[]' "$returned" | while IFS= read -r c; do
@@ -642,7 +628,8 @@ read)
               returned:($b.body // null),
               crLine:($b.crLine // null), crSide:($b.crSide // null),
               verdict:(if $b == null then "drop" else ($b.body | answer($m.body)) end)}
-           | .changed = (.verdict == "change")] as $notes
+           | .changed = (.verdict == "change")
+           | .asked = (if .verdict == "question" then (.returned | said($m.body)) else null end)] as $notes
         | ($far | map(select(.id == $i.id))
            | map({file, line, side, seeded:.body, returned:null, crLine,
                   crSide:(if .crLine == null then null else "new" end), verdict:"same", changed:false, far:true})) as $farnotes
@@ -650,6 +637,8 @@ read)
         | ($rownotes | map(answer(""))) as $rowsaid
         | {id:$i.id, slug:$i.slug, severity:$i.severity, status:$i.status,
            row:$now, rowNotes:[$rownotes[] | select(answer("") == "change")], notes:($notes + $farnotes),
+           asked:([$notes[] | select(.asked != null) | {body:.asked, file, line:.line, side, crLine, crSide}]
+                  + [$rownotes[] | select(answer("") == "question") | {body:., file:null, line:null, side:null, crLine:null, crSide:null}]),
            decision:(if ($notes | any(.verdict == "drop")) or ($rowsaid | any(. == "drop")) then "drop"
                      else decision($now;
                                    ($notes | any(.changed)) or rowedited($was; $now) or ($rowsaid | any(. == "change"));
@@ -660,14 +649,37 @@ read)
                | {body, file, startLine, endLine, side, target, crLine, crSide}],
        tableNotes: [$tnotes[] | select(.rowId == null) | .body],
        userEdits: (if $hasedits == "1" then $edits else null end)}
+    # A question is for the agent to answer, not a finding (REVIEW-40): it
+    # leaves `added` and `tableNotes` for `questions`, each with the item it was
+    # asked on, if any.
+    | .questions = ([.added[] | select(.body | asks) | {item:null} + .]
+                    + [.tableNotes[] | select(asks) | {item:null, body:., file:$tname}]
+                    + [.items[] | .id as $id | .asked[] | {item:$id} + .])
+    | .added |= map(select(.body | asks | not))
+    | .tableNotes |= map(select(asks | not))
+    | .items |= map(del(.asked))
   ' > "$dir/read.json"
   echo "ROUND_READ=$dir/read.json"
   anchor_items_decisions "$dir/read.json" keep change drop
   jq -r '"ADDED=\(.added|length)",
+         "QUESTIONS=\(.questions|length)",
          "USER_EDITS=\(if .userEdits then 1 else 0 end)"' "$dir/read.json"
   # The reviewer's edit stays in the tree as theirs, so the next record holds
-  # only the agent's change and the next pass seeds over it.
-  set_state lastTree "$now"
+  # only the agent's change and the next pass seeds over it. A dry read (the
+  # tally's) leaves it for the read that follows.
+  [[ -n "$dry" ]] || set_state lastTree "$now"
+  ;;
+
+# What `read` would decide, counted for the items pass's confirm dialog
+# (DIFF-51): a kept item is accepted, a changed one edited, a dropped one
+# skipped, and a note of the reviewer's own off every item is something new.
+tally)
+  need_dir
+  bash "${BASH_SOURCE[0]}" read --dir "$dir" --returned "$returned" --dry >/dev/null
+  jq -r '"TALLY_ACCEPT=\([.items[] | select(.decision == "keep")] | length)",
+         "TALLY_EDIT=\([.items[] | select(.decision == "change")] | length)",
+         "TALLY_SKIP=\([.items[] | select(.decision == "drop")] | length)",
+         "TALLY_NEW=\((.added | length) + (.tableNotes | length))"' "$dir/read.json"
   ;;
 
 suggest)
@@ -720,27 +732,20 @@ finish)
     | anchor_size_row round)
   led=$(state ledger)
   stash_pass
-  # The items pass decides each item; a whole pass after it can still drop or
-  # change one. A read pass contributes the notes the reviewer wrote unprompted.
+  # The items pass decides each item. A read pass contributes the notes the
+  # reviewer wrote unprompted.
   pass_file() { if [[ -f "$dir/$1.$2.json" ]]; then echo "$dir/$1.$2.json"; else echo /dev/null; fi; }
   jq --argjson n "$(state n)" --arg head "$(state head)" --argjson f "$files" --argjson a "$added" --argjson d "$removed" \
     --slurpfile items "$(pass_file items items)" --slurpfile read "$(pass_file read items)" \
-    --slurpfile witems "$(pass_file items whole)" --slurpfile wread "$(pass_file read whole)" \
     --slurpfile rread "$(pass_file read read)" '
     def count(s): [.[] | select(.status == s)] | length;
     def lines: if . == null then 0 else split("\n") | length end;
     def notelines: ([.items[].notes[] | select(.changed) | .returned | lines] | add // 0)
                    + ([.items[].rowNotes[] | lines] | add // 0)
                    + ([.added[].body | lines] | add // 0);
-    ($items[0].items // []) as $it | ($wread[0] // null) as $w | ($rread[0] // null) as $rp
+    ($items[0].items // []) as $it | ($rread[0] // null) as $rp
     | ($read[0] // (if $rp == null then null else {items: [], added: []} end)) as $r
-    | (($it + ($witems[0].items // [])) | unique_by(.id)) as $all
-    | ([$w.items // [] | .[] | select(.decision == "drop") | .id]) as $wdrop
-    | ([$w.items // [] | .[] | select(.decision == "change") | .id]) as $wchange
-    | (if $r == null then null else
-        [$r.items[] | .decision = (if (.id | IN($wdrop[])) then "drop"
-                                   elif .decision == "keep" and (.id | IN($wchange[])) then "change"
-                                   else .decision end)] end) as $final
+    | (if $r == null then null else $r.items end) as $final
     | .rounds += [{
         n:$n, head:$head,
         items:{applied:($it|count("applied")), proposed:($it|count("proposed")),
@@ -749,15 +754,14 @@ finish)
           {kept:([$final[]|select(.decision=="keep")]|length),
            changed:([$final[]|select(.decision=="change")]|length),
            dropped:([$final[]|select(.decision=="drop")]|length),
-           added:(($rp.added // [] | length) + ($r.added|length) + ($w.added // [] | length)),
-           lines:(($r | notelines) + (if $w == null then 0 else ($w | notelines) end)
-                  + (if $rp == null then 0 else ($rp | notelines) end))} end),
+           added:(($rp.added // [] | length) + ($r.added|length)),
+           lines:(($r | notelines) + (if $rp == null then 0 else ($rp | notelines) end))} end),
         edits:{files:$f, added:$a, removed:$d},
         percent:((.cr.added + .cr.removed) as $crl
                  | if $crl > 0 then ((($a + $d) * 1000 / $crl) | round) / 10 else 0 end)}]
     | .rejected = ((.rejected // []) + (if $r == null then [] else
-        [($final[] | select(.decision == "drop") | .id), $wdrop[]] | unique
-        | map(. as $id | $all[] | select(.id == $id) | {slug, severity, finding, round:$n}) end))
+        [$final[] | select(.decision == "drop") | .id] | unique
+        | map(. as $id | $it[] | select(.id == $id) | {slug, severity, finding, round:$n}) end))
   ' "$led" > "$led.tmp"
   mv "$led.tmp" "$led"
   rm -f "$root/$TABLE"

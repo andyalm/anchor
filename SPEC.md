@@ -127,7 +127,10 @@ behavior, not an independent authority — review them against the source.
   shared by more than one agent session, so a whole-tree add stages another
   session's in-flight work, which then reaches the review and the commit under a
   message that does not describe it — invisibly, since the diffstat and the diff
-  both read as one changeset.
+  both read as one changeset. A named path is relative to the repo root and is
+  taken literally, whatever character it starts with or contains: a docsify
+  `_sidebar.md` names that file, and `app/[id]/page.tsx` names one file, not a
+  glob.
 - **[COMMIT-04a]** If a named path has no change at all, then the system shall
   stop rather than stage the rest. The caller named a file it believes it
   changed, so a typo or a path relative to the wrong root would otherwise drop
@@ -402,7 +405,11 @@ check.
   rather than in the draft. It shall likewise read a placeholder in the bare form whose
   token holds a parenthesis as unresolved: the bare form ends at the first `)`, so the
   token is cut there, can still name one line, and its tail would land in the
-  description as text.
+  description as text. It shall read a placeholder in the angle form up to the `>)`
+  that closes it, so a token carrying a generic (`Task<int>`, `Map<K, V>`) resolves,
+  and shall read an escaped `\<` or `\>` in that token as the bracket it stands for.
+  It shall refuse to write a description that still holds a placeholder, naming it,
+  so a placeholder no check caught never reaches the forge as raw text.
 - ~~**[PREPARE-10b]** Once the CR exists, the system shall expand every placeholder into
   the forge's own line anchor before the description lands, and shall leave the draft
   unmodified where any placeholder is unresolved.~~
@@ -412,7 +419,12 @@ check.
 - **[PREPARE-11]** If a claim about prior workflow or current state lacks a citable
   source, then the system shall omit it from the description.
 - **[PREPARE-12]** Where a predecessor CR was captured, the system shall record the
-  ordering dependency in the description and, on GitLab, on the forge.
+  ordering dependency in the description, by the predecessor's full reference
+  where it is in another project, and, on GitLab, on the forge. The description
+  shall state the dependency as a bare reference and shall not say whether the
+  forge enforces the order; where it doesn't (GitHub, or a GitLab link that was
+  refused), the system shall tell the author in the session instead. That is a
+  limitation of the tooling, not something a reviewer reads the description for.
 - **[PREPARE-13]** When a drafted description is ready, the system shall present it
   to the user in a visual review (the current description vs. the draft, via the
   review wrapper) before any write prompt, and shall write it to the CR on a clean
@@ -495,6 +507,16 @@ check.
   with nothing drafted or opened, and shall name `/anchor:stack on` (STACK-04)
   as the way to move the CR. A description drafted against one base for a CR
   measured against another points its links at the wrong lines.
+- **[PREPARE-27]** When the system opens a CR on GitHub stacked on another open
+  CR (PREPARE-25, or a base named with `--onto`), it shall link the stack
+  holding it as one GitHub stack, as STACK-08 describes, and report the stack's
+  number. It shall ask first where a CR in the stack is someone else's. If the
+  link is refused, then the system shall say why and leave the CR open; a host
+  whose API has no stacks shall be passed over in silence, and a missing
+  gh-stack extension shall be named with the command that installs it. A stack
+  is something the author asked for when they stacked the branch; leaving the
+  link for later left the stack view and number missing until someone linked
+  it by hand.
 
 ### REVIEW — Review a change request
 
@@ -580,12 +602,27 @@ ready.
 - **[REVIEW-17]** Where the resolved CR was written by the invoking user, the
   system shall run a self-review: the round's edits are made in the user's
   checkout, which shall be on the CR head with nothing uncommitted and no
-  untracked file, the kept items
+  untracked file as `git status` counts one (a directory whose every file is
+  ignored is not one), the kept items
   land as one commit per round through `/anchor:commit`, and nothing is posted to
   the forge.
-- **[REVIEW-18]** When a self-review ends, the system shall offer to mark the CR
-  ready and to request reviewers, and shall do neither without the user choosing
-  it.
+- **[REVIEW-18]** When a self-review ends, the system shall offer a final
+  sign-off, asked once with each step picked or not: a last look at the whole
+  change from the review's base, as it will land; refreshing the CR description;
+  marking the CR ready; and requesting reviewers, run in that order, and shall
+  run none the user didn't pick. A note left in the last look shall start
+  another round with the user's notes as its items, and a rejection of it shall
+  stop the sign-off there. With no CR, the sign-off shall offer the last look
+  and opening the CR. Each round's commit review shows only that round, so the
+  one look at the whole change belongs at the end, beside the steps that hand
+  the CR to its reviewers. The sign-off, and each ask of whether a round is
+  the last (REVIEW-24), shall open with a clipboard drawn from the rounds: each
+  finished round checked off with the fixes it made and the lines it changed,
+  then the round in progress marked, a row for the rounds that may follow, and
+  the sign-off still to come, or, at the sign-off, the sign-off marked. After a
+  long scroll of tables, verdicts, and commits, the step at hand has to read as
+  a fresh page rather than one more line in that scroll, and seeing the rounds
+  done beside the step ahead is how a user paces whether another is worth it.
 - **[REVIEW-19]** When the findings are merged, the system shall group the
   findings one change resolves into one item, and give each item an id, a slug,
   a severity of critical or suggestion, and a status: applied, proposed, filed as
@@ -599,15 +636,17 @@ ready.
   for an unapplied item, its status, and shall write a table of the items beside
   the diff that is never committed. It shall refuse to open a review over a note
   revdiff would drop, so that a missing note always means the user removed it.
-  The round shall be reviewed in up to three passes: on the first round, the
+  The round shall be reviewed in up to two passes: on the first round, the
   read pass (REVIEW-35); then the items pass, a diff from
   the CR head to the round's tree holding the drafts alone, where the user keeps,
-  changes, or drops each item; then, with the dropped drafts reverted and the
-  changes made, the whole pass, a diff from the range's base holding the CR with
-  the kept fixes in it, seeded with a note per kept item. On someone else's CR
-  the items pass is the CR as written instead, and there is no whole pass
-  (REVIEW-22). Each pass's table shall open by saying whether its diff is the
-  change as written, the agent's drafts alone, or the change as it will land. An item drafted from a
+  changes, or drops each item. On the user's own CR the round's kept fixes are
+  then shown once more in its commit review (REVIEW-24), and the change as it
+  will land is shown only there, once the user stops the rounds. A round never
+  re-shows a fix an earlier round's commit review approved: from the second
+  round on that is most of a diff from the review's base, and the user would
+  read it again to find the two lines this round changed. Each pass's table
+  shall open by saying whether its diff is the
+  change as written or the agent's drafts alone. An item drafted from a
   note the user left in the read pass shall say so in its note. A draft read inside a
   large CR's diff is hard to tell from the change it comments on, so each item is
   decided before the change is judged as it will land. A note on a line of a file
@@ -624,24 +663,32 @@ ready.
   the round's edits in a worktree at the CR head, leaving the user's checkout
   untouched, and shall post a kept applied item whose change is one run of lines
   as a suggestion and any other kept item as a thread, each anchored to the line
-  it maps to in the CR head. It shall never show a drafted fix as code in the
-  diff the user reviews: the items pass shall diff the CR as its author wrote
-  it, each fix described in words in its item's note, headed 💡 and placed on
-  the CR-head line it starts at, its code shown only in the batch of comments
-  (REVIEW-09), and the round shall have no whole
-  pass. The user is reviewing what ships, and a fix ships only if the author
-  takes it.
+  it maps to in the CR head. The items pass shall diff from the CR head, so it
+  shows the drafted fixes as code and none of the CR's own change, each with
+  its item's note headed 💡 on its drafted lines, and the review shall not
+  show the change with the fixes in it. The user has read the change in the read pass, so showing it
+  again buries the suggestions, and a note revdiff places on a line the diff
+  doesn't change is one the reviewer can pass without seeing; a fix ships only
+  if the author takes it, so the CR with the fixes in it is not a change anyone
+  will merge.
 - **[REVIEW-23]** When no finding clears the review-qualities template's bar and
   the user left no note in the read pass, the system shall say so in one line and treat the review as complete: nothing posts
   on someone else's CR, and a self-review goes straight to the handoff.
-- **[REVIEW-24]** When a self-review round is committed, the system shall offer
-  another round scoped to that round's commit, showing how much each round so far
-  changed, and shall end the review when the user declines. The offer shall name
+- **[REVIEW-24]** Once a self-review round's items are decided, and before its
+  commit, the system shall offer another round scoped to that round's commit,
+  showing how much each round so far changed, and shall end the review after the
+  commit when the user declines. The offer shall name
   the repository and the CR in full, say what the round fixed, and say what
   another round would do, so a user answering it after time away can decide
   without scrolling back. It shall recommend another round only when the round
-  kept a critical fix, and recommend stopping otherwise. The next round's range
-  shall run from the head the previous round reviewed to the new head.
+  kept a critical fix, and recommend stopping otherwise. The round's commit
+  review shall show the round's own fixes beside the drafted message, whichever
+  the user answers, and the offer shall say so and ask only whether this is the
+  last round; the look at the whole change is the final sign-off's (REVIEW-18).
+  A question whose options chose what a review would show read as a question
+  about something else, and its default sent a user who wanted the small review
+  into the whole change. The next round's range shall run from the head the previous round
+  reviewed to the new head.
 - **[REVIEW-25]** The system shall remove a round's table, its state, and any
   worktree it made when the round's edits are committed or posted, and when the
   review stops after the round began.
@@ -660,7 +707,7 @@ ready.
   system shall name a round by its number from the second round on, and present
   the first as the review itself. The first round's read pass shall draw the
   CR's own size alone, coloured: no fix exists yet, so a bar for one would report
-  a round that has not happened. Its items and whole passes draw the round's
+  a round that has not happened. Its items pass draws the round's
   drafts over the CR, coloured as the current round.
 - **[REVIEW-28]** Before any finding becomes an item, the system shall judge the
   examination's candidates once, as a whole: drop one it can't confirm or that
@@ -700,9 +747,15 @@ ready.
   again. The section is anchor's
   record, not the author's prose, and the skills that read it (`/anchor:review`,
   `/anchor:merge`) are where a person sees it, so the description shows nothing
-  for it. It shall key
-  each commit by its patch-id, so a rebase that leaves a commit's change as it
-  was keeps its rounds and an amend that changes it starts at none. A session's
+  for it. Inside the comment, the data shall be a JSON object on its own lines,
+  one commit to a line, so the comment's first and last lines come off to leave
+  JSON. It shall key each commit by its sha and record its patch-id beside it,
+  and read a commit with no entry under its sha from the entry with its
+  patch-id, so a rebase that leaves a commit's change as it was keeps its rounds
+  and an amend that changes it starts at none; a write moves each of the CR's
+  commits to the sha it has now. A section written on one line and keyed by
+  patch-id, as 2.0.1 and earlier wrote it, shall be read the same way and
+  rewritten in this shape at the next write. A session's
   round ledger ends with the session; a review of one new commit on top of
   several others leaves no trace there of which ones were never reviewed.
 - **[REVIEW-32]** When a review round reaches its verdict, the system shall
@@ -713,7 +766,7 @@ ready.
   A read-through counts as a review; its kind keeps it from passing for one the
   agents examined. Where a self-review round's fixes land as a commit, that
   commit shall get a `read-through` round: the user read it in full in the
-  whole pass. A round the user stops records nothing. On someone else's CR it
+  items pass and again in its commit review. A round the user stops records nothing. On someone else's CR it
   shall record only where the description already has the section and the CR is
   out of draft: keeping the section is the author opting in, and a draft is the
   author saying the change isn't ready for review.
@@ -768,15 +821,24 @@ ready.
   commits (REVIEW-36) from the same base. The predecessor's commits are under
   review in their own CR, and a self-review that covered them again would raise
   that CR's findings on this branch.
-- **[REVIEW-38]** Before the quality agents run, and before another round or
-  another pass over the same change opens, the system shall ask the user, in
-  this invocation, and shall run nothing the user didn't choose. The question
+- **[REVIEW-38]** Before the quality agents run, except on a head's first
+  review (REVIEW-38a), and before another round or another pass over the same
+  change opens, the system shall ask the user, in this invocation, and shall run
+  nothing the user didn't choose. The question
   about the agents shall be asked once the read pass (REVIEW-35) is open, so
   reading never waits on it, and shall offer running them while the user reads,
   running them in place of the read, or none; the offer of another round shall
   say that it runs the agents again. A review spends tokens by the agent and by
   the round, so a review that loops on its own spends more than the user meant
   to.
+- **[REVIEW-38a]** The first time a review is started on a given CR head in a
+  repository, the system shall run the quality agents alongside the read pass
+  without asking, and shall tell the user in the same message that it is doing
+  so, naming the head and how to stop them. Every later review started on that
+  head, whatever the earlier one recorded, shall ask as REVIEW-38 describes. A
+  choice the user's invocation already made shall take precedence. Asking for a
+  review of a change nobody has examined is the yes; asking again for the same
+  head is where the user may not want to spend the agents twice.
 - **[REVIEW-39]** The system shall post a comment only where it asks the author
   to change a line or to explain one, anchored to that line (REVIEW-08). It
   shall not draft or post a summary of the review, praise, agreement with
@@ -785,6 +847,30 @@ ready.
   place for one, which posts as the user wrote it and posts nothing left as it
   was. A comment the author can't act on costs them the time to read it, under
   the user's name.
+- **[REVIEW-40]** When a review pass or batch closes with a note from the user
+  that asks something (a `?` ending a sentence anywhere in it, outside code),
+  the system shall treat it as a question for the agent,
+  whoever it seems addressed to, and answer it before acting on anything else
+  the pass returned: by checking the code or the fact rather than restating the
+  draft, saying where it can't be sure, and saying what the answer changed, if
+  anything. The answers shall reach the user in chat and in the next pass's
+  context file before that pass opens. A question shall not post to the forge,
+  become an item, or count as feedback on an item, and a pass whose only notes
+  are questions shall go on as approved once they're answered unless an answer
+  changed a fix. Where only the CR's author could answer it, the system may
+  offer to ask them, as a comment in the batch the user approves (REVIEW-09).
+  The user shouldn't have to decide who a question is for to ask it, and a
+  question on its way to the author under the user's name is a comment they
+  never meant to post.
+- **[REVIEW-41]** When a self-review ends, the system shall report only what
+  the user could not see during it: what landed, with the pipeline's result
+  where it has settled; the CR's state and URL, or the branch where there is no
+  CR; and anything the review left for the user to act on. It shall not restate
+  what the review already showed (the size of each round, what each round
+  fixed, the Review status the CR's description carries) or list what did not
+  happen. The user read every round as it happened, and a recap of it buries
+  the one line they need: where it landed and what is still theirs.
+
 
 ### FEEDBACK — Resolve feedback
 
@@ -798,7 +884,10 @@ ready.
 - **[FEEDBACK-03]** If local state does not match the CR head, then the system shall
   surface the mismatch and stop.
 - **[FEEDBACK-04]** When feedback exists, the system shall present all threads with
-  proposed dispositions and confirm with the author before acting.
+  proposed dispositions and confirm with the author before acting. Each thread's
+  location shall be a terminal hyperlink to the thread on the forge, since the
+  summarized ask is lossy and the author deciding its disposition often needs the
+  thread in context.
 - **[FEEDBACK-05]** The system shall land review fixes as new commits and shall never
   amend commits the reviewer has seen.
 - **[FEEDBACK-06]** When committing fixes, the system shall run the test suite first
@@ -995,6 +1084,31 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   Reading the gates shall go on past it, as past open threads (MERGE-10). Where
   every commit has been looked at, it shall say how many were approved only at
   commit and how many were last reviewed by a read-through (REVIEW-31).
+- **[MERGE-20]** When `/anchor:merge` runs on a CR that sits in a stack, the
+  system shall read every CR of the stack's gates and report them as one table,
+  one row per CR, and shall offer to land the CRs from the bottom up to the
+  lowest one a gate holds, as one confirmation, alongside landing the bottom CR
+  alone.
+- **[MERGE-21]** The system shall offer to land a stack only where it lands
+  without a rebase, a conflict, or a method other than the one the forge is
+  configured for (MERGE-11): every branch shall sit on the current head of the
+  one below, and each merge shall apply cleanly onto the merges before it.
+  Where a branch would have to be rewritten between two merges (a squash, a
+  GitHub rebase merge, GitLab's semi-linear method, or a GitHub base that
+  requires a PR to be up to date with it), the system shall land the stack only
+  through GitHub's atomic stack merge, and otherwise shall say why it can't and
+  offer the bottom CR alone. A stack that branches is not offered.
+- **[MERGE-22]** Where the forge is GitHub, the gh-stack extension is installed,
+  and every PR of the stack can land, the system shall land a linked stack
+  through its atomic stack merge, and shall link one GitHub doesn't hold as a
+  stack first (STACK-08) only where the repo's merge method rules out landing it
+  one CR at a time. It shall check every PR's head against the one the gates
+  read immediately before it, since the stack merge has no head guard.
+- **[MERGE-23]** When a stack lands one CR at a time, the system shall retarget
+  the CR above onto the default branch before the merge below it deletes its
+  base, shall read each CR's gates again before merging it, stopping where one
+  blocks, and shall put the CR above back on its base if the merge below is
+  refused, reporting the CRs that did land.
 
 ### RELEASE — Release
 
@@ -1071,7 +1185,12 @@ established before anything is proposed or written.
   returning once the run is queued shall not be reported as a release.
 - **[RELEASE-16]** Where the version manifest is generated from a canonical
   descriptor, the system shall bump the descriptor and regenerate rather than edit
-  the manifest.
+  the manifest. A plugin manifest for either host (`.claude-plugin/plugin.json`,
+  `.codex-plugin/plugin.json`) shall be read as the version manifest ahead of an
+  auxiliary package manifest, since the host keys the plugin's updates off it,
+  and either one shall defer to a descriptor carrying its own version. If both
+  the Codex manifest and its descriptor omit the version, the system shall
+  continue searching for a version manifest.
 - **[RELEASE-17]** Where the release model is `bump-commit`, the system shall shape
   the bump commit to the repo's prior convention and land it through
   `/anchor:commit` rather than running git commit and push itself.
@@ -1097,7 +1216,9 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   issue against its current body as baseline; otherwise it shall create a new
   issue.
 - **[ISSUES-02]** Before drafting, the system shall gather the why, consumer, and
-  acceptance criteria from the author.
+  acceptance criteria from the author, and shall not write acceptance criteria
+  the author has neither stated nor asked it to propose. Criteria it was asked to
+  propose shall be named as its proposal when the draft is presented.
 - **[ISSUES-03]** Where creating a new issue and it is unclear whether the need is
   already tracked, the system shall offer to survey issues via the `backlog` skill
   rather than searching the forge itself, and shall switch to the update path if
@@ -1133,29 +1254,73 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
 - **[ISSUES-14]** When the system sets a milestone's due date, it shall store the
   calendar date the reviewer approved, and shall report a stored date that
   differs from it.
+- **[ISSUES-15]** When the system has drafted a single issue, it shall open the
+  draft in a review tool (`edit` mode on a create, `diff` on an update) before
+  asking anything about writing it, and shall ask in chat only where the review
+  did not grade the draft.
 
 ### BACKLOG — Backlog
 
 The backlog as a body of work — grooming it, planning against it, sequencing it,
 and picking what to work on next (the `backlog` skill). The requirements below
-cover the survey: listing and ranking what is filed, recommending a next pick,
-and writing nothing.
+cover the survey: listing what is filed against what is already in flight,
+ranking it, recommending a next step, and flagging stale issues.
 
 - **[BACKLOG-01]** The system shall list forge issues for a target repo, defaulting
   to the issues assigned to the invoking user in the open state.
 - **[BACKLOG-02]** The system shall interpret the invocation query to refine scope
   (assignee, label, state), keeping the default view when the query does not call
   for something else.
-- **[BACKLOG-03]** The system shall rank the listed issues by soonest due date first,
-  then by most recently updated, with issues lacking a due date sorted after those
-  with one.
+- **[BACKLOG-03]** The system shall rank the listed issues by stage first: an
+  open CR carries it, then a branch committed to within the staleness cutoff
+  carries it, then neither, then a merged CR closed it while it stayed open. Within
+  a stage it shall rank by soonest due date first, issues lacking a due date after
+  those with one, then by most recently updated. Within the first stage, an issue
+  whose CR needs the invoking user's action shall rank ahead of one whose CR waits
+  on someone else.
 - **[BACKLOG-04]** Where the forge has no per-issue due date (GitHub), the system
   shall use the issue's milestone due date as its due date, and treat it as absent
-  otherwise.
-- **[BACKLOG-05]** The system shall present the ranked issues and recommend the
-  top-ranked one as the next to work on, offering to open it for viewing.
+  otherwise. Where a GitLab issue has no due date of its own, the system shall use
+  its milestone's.
+- **[BACKLOG-05]** The system shall present the ranked issues and recommend one
+  next step, chosen by a script: a CR waiting on the invoking user's action where
+  there is one, else a branch in progress, else the top-ranked issue, summarizing
+  what that issue asks and what done looks like. Where an issue with nothing in
+  flight is overdue, the system shall say so alongside a recommendation of
+  in-flight work.
 - **[BACKLOG-06]** The system shall not write to the forge; its output is limited to
-  listing, ranking, and opening an issue for viewing.
+  listing, ranking, summarizing issues, and handing proposed edits to the `issue`
+  skill (BACKLOG-10).
+- **[BACKLOG-07]** The system shall tie each listed issue to the open CRs carrying
+  it, by a closing reference, a reference keyword, a bare `#N` in the CR title, or
+  the CR's branch name, and to the branches carrying it by name, and shall show
+  that CR or branch beside the issue. A merged CR shall tie to an issue only by a
+  closing reference. The tying shall be done by a script, the same on both forges.
+- **[BACKLOG-08]** For each open CR tied to a listed issue, and each open CR the
+  invoking user authored, the system shall report its draft state, whether an
+  `/anchor:review` round recorded in its description covers its head commit (on
+  someone else's CR, a round by the invoking user), and the step it waits on:
+  review, marking ready, or someone else.
+- **[BACKLOG-09]** The system shall flag a listed issue as stale where a
+  merged CR closed it while it stayed open, where an issue with a lower number has
+  the same title, where its due date has passed, where nothing carries it and it
+  has gone untouched past a staleness cutoff the invocation can set, or where the
+  only branch carrying it has gone quiet past that cutoff. The system shall also
+  name an issue whose ask the repo already satisfies, citing the file or commit
+  that shows it.
+- **[BACKLOG-10]** Where any listed issue is stale, the system shall propose
+  an edit for each, and offer to hand the ones the user chooses to the `issue`
+  skill as one batch, where each edit is approved before it is written.
+- **[BACKLOG-11]** The system shall present, beside each of the top-ranked
+  issues, a summary of what it asks drawn from its description, without the
+  user asking to view it. The descriptions shall be gathered by the script, from
+  the same issue list call that ranks them, so no issue needs a view call of its
+  own. The number of issues summarized and the length read from each shall be
+  bounded, with the count settable by the invocation, so a long backlog does
+  not fill the session's context.
+- **[BACKLOG-12]** The system shall report what the survey found and nothing
+  about what it did not find: where no issue is stale, or a search for an ask
+  the repo already satisfies finds none, the system shall say nothing about it.
 
 ### CI — Pipeline
 
@@ -1512,7 +1677,11 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   indistinguishable from one that never opened. Where the host addresses a
   session rather than a terminal application, it shall be selected on whether the
   calling session can be named. The same answer shall serve the probe (DIFF-17)
-  and the launch so the two cannot disagree.
+  and the launch so the two cannot disagree. Where the host gives a pane split
+  from the review's pane the review's own command, as iTerm2 does, the system
+  shall run the review only in the pane it opened and give any such split the
+  user's shell, since a second review writes the first one's result and a user
+  splitting a pane wants a terminal.
 - **[DIFF-25a]** The system shall resolve that host independently of the review's
   mode, from one ranked set, so `edit` and `diff` reach equally far. A host is a
   place to draw a program the reviewer reads and types into, and which program it
@@ -1555,7 +1724,13 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   through another plugin's launcher, and shall report `no-verdict` naming the
   missing piece where the viewer is absent or the session cannot be split.
   Reaching into a sibling plugin's file layout couples the review to a path that
-  plugin is free to change.
+  plugin is free to change. In both review modes, when a host reports that
+  the Codex sandbox refused to open the pane, the system shall return
+  `no-verdict` with `raw.exitCode` set to `sandboxed`. The caller shall
+  request permission to rerun the same review outside the sandbox, including
+  for batch reviews. Other pane launch failures shall report `no-pane`.
+  If the editor or viewer ran and exited 125, the system shall report its
+  tool error with exit code 125.
 - **[DIFF-28]** The system shall wait on an open review for as long as the
   reviewer takes, and shall end the wait early only on evidence that no result is
   coming — the pane closing without reporting one. A review is read and typed
@@ -1622,6 +1797,29 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   nothing to say is usually leaving the pane, and a question asked in chat
   arrives after they have; asked in the pane, it reaches them before the pane
   closes.
+- **[DIFF-50]** Where a local review is given a base other than HEAD, the
+  system shall show the change from that base to the paths about to be
+  committed, covering the files the commits since the base changed as well as
+  those paths, and say in the header what the diff is since; it shall still
+  stage only the named paths and digest only their index entries, and shall
+  refuse a base that is not an ancestor of HEAD, a base on a review of the
+  index, and a base on a reply. The base widens what the reviewer reads, not
+  what lands: a commit review that shows a whole change still lets through
+  only the commit it was asked to approve.
+- **[DIFF-51]** When a review of items (a batch, a review round's items pass)
+  closes, answered or not, the system shall confirm in the same pane before it
+  closes: a box centered in the pane titled "Confirm", counting what the answers
+  decide (accept, edit, skip, and new, a count of zero left out) by the item
+  script's own reading of them, and offering Confirm, Stop, and Go back, taking
+  `Z`, `z`, or Enter as Confirm, `Q` or `q` as Stop, and Esc as Go back, the box
+  drawn and clicked as DIFF-49's. Confirm shall read as `approved` with the
+  answers riding along, and Stop as `rejected`, over any choice a note made;
+  Go back shall reopen the review on the answers given so far rather than on the
+  notes as seeded. Where the answers can't be counted, the box shall say so and
+  still confirm. In a review of items a note is an answer to one item, not a
+  request to revise the whole set, so a quit with answers in it is the reviewer
+  finishing, and reading it as a revision would send the batch back unpublished;
+  the counts let them check what they are confirming before anything publishes.
 - **[DIFF-30]** The system shall move the input focus to the split it opens. A
   split opened through the terminal's scripting interface is created without
   being selected, so the review draws in a pane the keyboard does not reach and
@@ -1671,7 +1869,8 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   closed, and shall re-open the review on what changed after that point, with a
   reply to every comment the reviewer left: one note per comment, on the line it
   concerns (the first of them, naming the others, where it concerns several),
-  opening with what the reviewer asked and saying whether it was answered, done
+  opening with what the reviewer asked (after ❓ where the reply answers a
+  question) and saying whether it was answered, done
   as asked, or done differently, and listed together at the head of the review's
   context file under a one-line instruction. Each reply shall be numbered in the
   order the review tool lists it, by path and then line, the replies with no
@@ -1726,33 +1925,48 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   `approveIntent` true (CONFIRM-08).
   revdiff shows that review in a scratch repo, whose copy of the draft is
   removed when the review closes, so the edit has to be carried out before then.
-- **[DIFF-46]** Where a revdiff review carries a draft (a `--files` review, or a
+- ~~**[DIFF-46]** Where a revdiff review carries a draft (a `--files` review, or a
   commit message) and an `edit` review could open, the system shall offer a
   third choice in the Review box that relaunches the review in the user's editor, named by
   its command, and when chosen shall start the review over in `edit` mode on the
   draft as it stands, carrying the reviewer's other notes into the buffer's
   context. The choice names a relaunch of the review rather than an edit, so it
   doesn't read as editing the commit message, and it is the way back from the
-  viewer that `ZD` (DIFF-44) is the way into it.
+  viewer that `ZD` (DIFF-44) is the way into it.~~
+
+  _Retired 2026-11-19: the choice took a row of every draft review's Review box
+  for a path almost nobody took, and revdiff's own `e` already edits a file in
+  place (DIFF-45)._
 - **[DIFF-40]** Where a `diff` review's context file states what quitting does,
-  the system shall put where the change sits (the repo and the base, as links)
+  the system shall put where the change sits (the repo and the base, as links;
+  the repo named as `origin` names it, else for the main checkout, never for a
+  linked worktree's directory, which is named for the worktree)
   and the change's size directly under the title, the base as `@` and its
   link; then the instructions, in one Review box drawn in solid lines with its
-  name in the top edge and a blank line on either side: one key for each of the
-  viewer's actions for the previous and next change, on one row, and for
-  annotating a line and a file, read from the viewer's own bindings; how to
-  finish, by a single note saying `approve` or `reject`; the choices (DIFF-42);
-  what other notes do; and last, how to hide the hints, which shrinks the box to
-  the choices. The commit, the caller's own details, and the body follow every
-  instruction. A review round's and a batch's table shall carry the same box,
-  with how to answer an item (keep, change, drop) in place of what other notes
-  do. A reply review (DIFF-37) shall put its table of replies between the size
-  and the box.
+  name in the top edge and a blank line on either side, in three sections of
+  keys, read from the viewer's own bindings: the previous and next change on
+  one row, the arrows cueing the direction; then noting a line and a file, one
+  key to a row in a column; then being done, `q` (done), `ZZ` (done, approve),
+  and `ZQ` (done, reject) in the same column (DIFF-42); and last, how to dismiss
+  the hints, which leaves the box holding the done rows. The box says only what
+  the reviewer does in this step, never what follows it. The commit, the
+  caller's own details, and the body follow every instruction. A review
+  round's read pass shall carry the same box in the table it writes, saying
+  after the note keys that the reviewer need not write the fix and may ask a
+  question in a note, its `ZZ` done with nothing to add and its `ZQ` stopping
+  the review. A review of items (a batch, a round's items pass) shall carry
+  one box for both kinds: after the note keys, answer each item on its note
+  (accept it by doing nothing, edit it by saying what they want instead, skip
+  it by saying `skip`) and note anywhere else to add something new; and `q`
+  alone in the done section, done then confirm (DIFF-51), since the confirm
+  dialog asks. A reply review (DIFF-37) shall put its table of replies between
+  the size and the box.
   Every terminal draws solid box lines joined. A reviewer coming back to a
   review cold reads what and how big it is first, a reviewer who knows how a
-  review works skips the box, the hide line sits in the one box it shrinks, and
-  what each way of ending the review does has to stand apart from the prose
-  around it. Where a reviewer's note sits on the context file, the system shall
+  review works skips the box, the dismiss line sits in the one box it empties,
+  and what each way of ending the review does has to stand apart from the prose
+  around it. A batch and an items pass answer the same way, so a reviewer who
+  learned one has learned the other. Where a reviewer's note sits on the context file, the system shall
   return it with its line and that line's text, since the file is gone once the
   review closes and a note on the keys or the size is not about the message.
 - **[DIFF-41]** Where a review carries the agent's notes on its own changes
@@ -1767,9 +1981,11 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-42]** Where a `diff` review's tool quits with the same status for a
   reviewer with nothing to say as for one who discarded what they said, the
   system shall put a Review box in the review's context file, or in the
-  caller's table where it writes its own: an `approve` line naming what
-  approving does next, and a `reject` line saying nothing the review gates
-  happens. A note on the `approve` line shall read as `approved` where the
+  caller's table where it writes its own: a `ZZ` row for approving and a `ZQ`
+  row for rejecting, those keys being the quit and the pane's answer typed
+  together (DIFF-49). A note on a row reads as that choice: the `ZZ` row as the
+  `approve` line, and the `ZQ` row as the `reject` line, below. A review of
+  items carries neither row and confirms in its pane instead (DIFF-51). A note on the `approve` line shall read as `approved` where the
   reviewer's other notes are at most a plain yes (`ok`, `lgtm`, 👍), and
   otherwise as `changes-requested` with `approveIntent` true and the choosing
   note left out of `comments`, so the caller applies the notes and re-reviews
@@ -1954,16 +2170,25 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   the spelling that would be read, since the setting is otherwise inert and looks
   set.
 - **[CONFIG-21]** The system shall read `anchor.hints` as a boolean,
-  defaulting to `true`, with `anchor.diff.hints` and `anchor.edit.hints`
-  overriding it for their mode (CONFIG-17). Where the value read for a mode is
-  `false`, the system shall leave the review tool's keys out of every context
-  that mode's review shows: a `diff` review's context file, a review round's and
-  a batch's table (DIFF-40), and the editor keys in an `edit` review's buffer
-  (DIFF-39); and in a `diff` review, leave the Review box (DIFF-40) holding its
-  choices (DIFF-42) alone, since the choices are how the review ends and the
-  prose around them explains what the reviewer already knows. The keys and that
+  defaulting to `true`, with `anchor.edit.hints` overriding it for an `edit`
+  review and, for a `diff` review, the key of the Review box it shows:
+  `anchor.diff.hints` for the tool's own box, `anchor.review-read.hints` for a
+  review round's read pass, and `anchor.items.hints` for a review of items
+  (CONFIG-17). Where the value read is `false`, the system shall leave the
+  review tool's keys out of that context: the Review box (DIFF-40), and the
+  editor keys in an `edit` review's buffer (DIFF-39); and leave the Review box
+  holding its done rows (DIFF-42) alone, or for a review of items its `q` row,
+  since those are how the review ends and the prose around them explains what
+  the reviewer already knows. Each box says different things, so dismissing
+  one leaves the others showing. The keys and that
   prose help a
   reviewer new to the tool and repeat themselves on every review after that.
+  Where the reviewer leaves a note on the Review box's own text in a `diff`
+  review, other than on a choice, the system shall read it as a request to hide
+  that box's hints, report it apart from the comments and the verdict, naming
+  the box's key,
+  and say so in the box's last line, since a note is how a reviewer marks any
+  other text in the diff they want gone.
 
 ### FORGE — Forge integration & output
 
@@ -2014,6 +2239,14 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   that saved it or by the skill that called it), so a
   write that lands on the wrong target, or that the user regrets, can be put
   back without depending on the forge keeping an edit history.
+- **[FORGE-14]** Where a CR description or issue body embeds a local image, the
+  system shall upload the image to the forge's own attachment store with the
+  write and point the reference at the hosted copy, on GitHub as on GitLab,
+  without a step in the forge's web UI and without hosting the image anywhere
+  whose deletion would break it, such as a branch. Only the text the author
+  approved is read for images; a Review status section carried from the CR is
+  not. If a reference names no file, or a file that isn't an image or a video,
+  or the upload cannot run, then the system shall write nothing and say why.
 
 ### EVENTS — Announcements to sibling plugins
 
@@ -2064,6 +2297,19 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   system shall announce nothing for the release.
 - **[EVENTS-17]** The system shall announce `issue.created` on a create only,
   not on an update to an issue that already existed.
+- **[EVENTS-18]** When the system is about to watch a pipeline in the
+  background, it shall announce `pipeline.watched` from a foreground probe made
+  before the launch, because a background call's output reaches no hook while it
+  runs. Every skill that launches a watch shall probe it first, with the launch's
+  own arguments. Where the after-push gate skips the watch, or the probe's forge
+  read fails, the system shall announce nothing and launch nothing.
+- **[EVENTS-19]** While watching a pipeline, the system shall announce
+  `pipeline.updated` each time the watched state changes, starting from `none`
+  so that the first sight of a pipeline counts as a change, and shall announce
+  it once more, early, when a job fails while the pipeline is still in flight.
+  It shall not announce a state it has already announced, and shall treat
+  neither "no pipeline yet" nor a failed forge read as a state. A one-shot read
+  shall announce nothing.
 
 ### RULE — Ambient rules
 
@@ -2093,11 +2339,18 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[RULE-06]** When a Bash call is about to run a raw forge mutation that an
   `anchor` skill owns, the system shall deny it through a `PreToolUse` hook with a
   reason that opens with a stable per-rule marker and names the skill and the
-  script that skill publishes through. The script's own call shall pass, as
-  shall read-only calls and mutations no skill owns. Covered so far: a release
-  publish — `gh` / `glab release create`, `gh workflow run` on a release workflow
-  (named as one, or passed a semver level), and the API writes that do either —
-  routed to `/anchor:release`. The remaining mutations are #142.
+  script that skill writes through. The script's own call shall pass, as shall
+  read-only calls, mutations no skill owns, and text that only names a command
+  (the body of a quoted heredoc); a `\`-continued command shall be read as one
+  command. Covered so far: a release publish — `gh` / `glab release create`,
+  `gh workflow run` on a release workflow (named as one, or passed a semver
+  level), and the API writes that do either — routed to `/anchor:release`; and a
+  CR create or description write — `gh pr create` / `glab mr create`,
+  `gh pr edit` with a body flag, `glab mr update` with a description flag
+  (`--fill` included), either with `--attach`, and the REST and GraphQL writes
+  that do either — routed to `/anchor:prepare-review`, whatever state the
+  working tree is in. A CR's title, labels, milestone, base, reviewers, and draft flag stay
+  editable directly. The remaining mutations are #142.
 
 ### UX — Interaction discipline
 
@@ -2187,7 +2440,19 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   on the line reads like a comment in any other code review. So that a reviewer
   stepping from change to change with `]` reaches every note, a note on a whole
   file or on a line no change is near among them, the system shall run revdiff
-  with stop-at-annotations (DIFF-48).
+  with stop-at-annotations (DIFF-48). revdiff keeps one note per place (a
+  file, or a line and side in it), and a note preloaded where one already sits
+  replaces it, so where two notes land in one place the system shall seed them
+  as one note carrying both; and where the review reads its notes back one per
+  item (a review round), it shall instead refuse to seed the second, naming
+  both, since a note the reviewer never saw would read back as an item they
+  dropped.
+- **[UX-14]** Where review feedback asks the agent a question, the system shall
+  answer it in the message that echoes the feedback back, before starting on
+  any other comment, and shall post the answers again in the message that opens
+  the next review, each under its question marked ❓. A reviewer asks because they want to know now; an answer
+  given after the fixes, or only inside the next review, sits under work they
+  have already scrolled past.
 - **[UX-10]** Where a note's line is in a file the review would otherwise leave
   out, because nothing in it changed, the system shall put the note in the
   review's context file, quoting the lines it concerns with three lines either
@@ -2290,6 +2555,14 @@ govern what the user must have read before that happens.
   system records, not prose, and a prompt for it would come with every review
   round and every commit. Every write that carries the section shall go through
   one of the system's own scripts, so that a permission allow rule can name it.
+- **[CONFIRM-18]** Where the system asks for approval of a drafted artifact
+  through a chat question rather than a review tool, it shall carry the exact
+  text in the question itself (the `preview` of the option that publishes it,
+  with a link to the draft file where the text is too long to show in full), and
+  shall send the question alone, after the text has been presented and never in
+  the same batch of tool calls as the write that saves the draft. A question
+  dialog can cover the reply above it, so text presented only there is text the
+  user may not have seen when they answer.
 
 ### SANITIZE — Sanitizing what reaches a destination
 

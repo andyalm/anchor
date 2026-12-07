@@ -37,7 +37,7 @@ the turn ends with nothing left running.
 | `REVIEW_TOOL_SOURCE=default` | anchor picked the editor, not the user. Add the configuration hint from `execute-quietly.md` under "when anchor picked the tool"; `REVIEW_TOOL` names the editor about to open. `required` is a `diff` review's revdiff, which no key chooses, so it gets no hint |
 | `REVIEW_EDIT_AVAILABLE=0\|1` | Whether the fallback ladder may offer the editor rung. Carry it forward |
 | `REVIEW_PRELOADS=0` | The tool can't show preloaded notes. A review given `--notes` opens without them, so put them in the manifest, one line each with its `file:line` |
-| `REVIEW_HOST` | Open the manifest with one line saying where the review is, so a user who comes back to this pane later knows where to look: 👀 *the review is open in an iTerm2 split of this pane* (`iterm2`), *in a tmux popup over this pane* (`tmux`), *in an agterm overlay over this session* (`agterm`), *in an editor window, possibly behind this one* (`gui`), *wherever your `ANCHOR_HOST_RUNNER` puts it* (`launcher`) |
+| `REVIEW_HOST` | Open the manifest with one line saying where the review is, so a user who comes back to this pane later knows where to look: 👀 *the review is open in an iTerm2 split of this pane* (`iterm2`), *in a tmux popup over this pane* (`tmux`), *in a zellij floating pane on this pane's tab* (`zellij`), *in an agterm overlay over this session* (`agterm`), *in an editor window, possibly behind this one* (`gui`), *wherever your `ANCHOR_HOST_RUNNER` puts it* (`launcher`) |
 
 ## Put each note where the reader is already looking
 
@@ -100,7 +100,8 @@ When chat feedback arrives, reply with three things, then stop and wait:
 1. **Acknowledge the feedback.** Restate it in a line, so the user can see it
    landed as they meant it.
 2. **Say a review is still open.** Name the tool and where it is on screen (the
-   tmux popup, the iTerm2 split, the editor window), since that is the thing
+   tmux popup, the zellij floating pane, the iTerm2 split, the editor window),
+   since that is the thing
    they have to close.
 3. **Say the flow is halted** until both are in: the feedback from chat and the
    open review's result.
@@ -115,7 +116,9 @@ edit, or reads back as something they wrote. More chat feedback before the
 review closes gets the same short acknowledgement and joins the pile.
 
 A request to stop showing the keys a review lists ("hide hints", "hide diff
-hints", "dismiss the hints") isn't feedback on the change: run
+hints", "dismiss the hints") isn't feedback on the change, and neither is a note
+the reviewer leaves on the Review box's own instructions ("hide this", "remove
+me", "close"), which comes back as `REVIEW_HIDE_HINTS=<slug>`: run
 `git config --global anchor.hints false`, say so in a line, and leave the
 review open. A request naming one mode ("hide the revdiff hints") sets that
 mode's key, `anchor.diff.hints` or `anchor.edit.hints`, instead.
@@ -134,6 +137,11 @@ last lines carry:
 
 - `REVIEW_VERDICT`: `approved`, `changes-requested`, `rejected`,
   `incomplete`, or `no-verdict`.
+- `REVIEW_HIDE_HINTS=<slug>`, only where the reviewer left a note on the Review
+  box's instructions, naming that box: `diff`, `review-read` (a review round's
+  read pass), or `items` (a batch, or a round's items pass). It is neither a
+  comment nor a choice: run `git config --global anchor.<slug>.hints false`, say
+  so in a line, and act on the verdict as if the note weren't there.
 - `REVIEW_OUTPUT`: compact JSON carrying `verdict`, `mode`, `tool`,
   `comments[]`, `editedFields[]`, `approveIntent`, `capabilities`, and `raw` (the
   DIFF contract in `SPEC.md`). Each comment is `{body, target, file?, startLine?, endLine?,
@@ -152,7 +160,8 @@ address, and the verdict says whether it blocks.
 | `incomplete` | The reviewer closed with changes unreviewed, a partial pass. Ask what they want to change, then re-review |
 | `no-verdict` with `raw.exitCode` `undecided` | The reviewer quit without choosing: revdiff with no `approve` or `reject` note (or both), or an editor without saving. A revdiff review with no note asks in its own pane, so from revdiff this means they chose both lines, or the pane couldn't ask. Ask with `AskUserQuestion`: Accept, Reject, or Reopen the review, and act on the answer as that verdict (Reopen launches the same review again). An answer typed in place of the three is the change they want: fold it in as `changes-requested`. This is the one question a review's result is allowed to lead to, because the reviewer read it and closed it without saying which |
 | `no-verdict` with `raw.exitCode` `absent` or `unusable` | revdiff is missing or too old. Stop as for `REVIEW_UNUSABLE` above: relay the install or upgrade the dispatcher printed, and say nothing was published |
-| `no-verdict` | The review did not complete. `capabilities.producesVerdict: false` means the tool graded nothing; otherwise it closed early or errored (see `raw.exitCode`; `unsaved`, a GUI editor that returned without waiting, and `pane-closed` reopen rather than fall back, per `review-fallback.md`; `write-failed` is an approval the draft file could not take, so the file still holds the draft and the approved text is only in `editedFields`: publish nothing from that file). Take the fallback ladder, opening and closing the reply with its error banner. Don't silently retry: the same failure recurs |
+| `no-verdict` with `raw.exitCode` `sandboxed` | Request permission to rerun the same review command outside the sandbox. The host reported a denied launch, so the review still needs to open. Skip the error banner for this retry |
+| `no-verdict` | The review did not complete. `capabilities.producesVerdict: false` means the tool graded nothing; otherwise it closed early or errored (see `raw.exitCode`; `unsaved`, a GUI editor that returned without waiting, and `pane-closed` reopen rather than fall back; `write-failed` is an approval the draft file could not take, so the file still holds the draft and the approved text is only in `editedFields`: publish nothing from that file). Take the fallback ladder, opening and closing the reply with its error banner. Don't silently retry: the same failure recurs |
 | No verdict line at all | Empty stdout, stderr only, or no parseable `REVIEW_VERDICT`: the dispatcher exited before reporting. Treat it as `no-verdict`. Absent output looks like nothing went wrong, which is why it is never read as approval |
 
 Never ask *"reviewed in your diff viewer, proceed?"* in place of a verdict. A
@@ -185,6 +194,14 @@ to find yours. Once the fixes are in and the tests pass:
    | `done` | you made the change it asked for | what you changed, in a line |
    | `different` | you changed something else, or nothing | what you did instead, and why |
 
+   **A reply is a sentence, rarely two.** The reviewer reads it on the line it
+   answers, with the change beside it, so the diff carries the *how*: what
+   moved where, what calls what, what a dry run printed. *"Folded `foo` into
+   `bar`'s shared base"* answers a request to drop `foo`; a walk through
+   everything that touched restates the diff. The file is also drawn in the
+   conversation as it is written, so every extra sentence is shown twice
+   before the review opens.
+
    Give `sites` (the lines the reply is about, as the tree now stands, each
    with its `line`) for a change; leave them out for an answer, and it sits
    under the line the comment was on. A reply with several sites is one note,
@@ -197,9 +214,15 @@ to find yours. Once the fixes are in and the tests pass:
    `REPLY_ERROR` line names a comment with no reply, or a site revdiff can't
    show; fix the file and seed again.
 3. **Re-open the review with `--reply <REVIEW_STATE>` added**, its
-   `--message-file` and `--path` list unchanged.
+   `--message-file` and `--path` list unchanged. Post the `answered` replies
+   again in the message that launches it, above the manifest, under
+   **Answers**, numbered as the reply table numbers them, each question after ❓
+   with its answer under it. You gave them when the
+   feedback came in (`execute-quietly.md`), but the fixes since have scrolled
+   them away.
 
-Each reply opens with *You asked:* and the comment, and `(context).md` opens
+Each reply opens with the comment: after ❓ where the reply answers a question,
+after *You asked:* otherwise, and `(context).md` opens
 with a table of every comment and what became of it. A reply the reviewer
 leaves as it is, or deletes, is read. One they edit, or a new note, is feedback,
 and the verdict says which. Another `changes-requested` prints the next

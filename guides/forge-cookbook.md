@@ -114,9 +114,13 @@ enforce. (GitHub has "blocked by" for issues, not PRs.)
 
 **The prose reference (both forges, always when a dependency exists).** Add a line
 to the description: `Depends on !<iid>` (GitLab) / `Depends on #<num>` (GitHub) —
-bare, so it autolinks — and say it must merge first. On GitLab this *complements*
-the enforced block; on GitHub (or a GitLab fall-back) it's the only signal, so say
-plainly that ordering isn't enforced.
+bare, so it autolinks — and nothing more. A predecessor in another project takes
+its full reference (`<group>/<project>!<iid>`) or its URL, since a bare `!<iid>`
+links to that number in the current project. On GitLab this *complements* the
+enforced block; on GitHub (or a GitLab fall-back) it's the only signal. Either
+way, don't narrate whether the forge enforces the order: that's a tooling
+limitation, not something the reviewer needs from the description. Where it
+matters, tell the author in the session instead.
 
 ## Linking a stack of CRs
 
@@ -126,7 +130,9 @@ the forge also holds them as a stack differs by forge.
 **GitHub — a stack is its own object.** The stack view on each PR and a stack
 number appear only once the PRs are linked. `gh` has no stack verb; the
 [github/gh-stack](https://gh.io/stacks) extension supplies one, and its `link`
-works on existing PRs without its own local tracking:
+works on existing PRs without its own local tracking. `scripts/stack.sh link`
+wraps it: `/anchor:prepare-review` runs it on a stacked PR it just opened, and
+`/anchor:stack link` on a stack that already exists:
 
 ```bash
 gh stack --version                                  # fails when the extension is missing
@@ -144,6 +150,45 @@ gh api graphql -F owner='{owner}' -F name='{repo}' -f query='
 
 **GitLab — the chained targets are the stack.** `glab stack` tracks a stack
 locally and chains the MR targets, the same chain `scripts/stack.sh` reads.
+
+## Merging a stack of CRs
+
+**GitHub can land a linked stack in one operation.** `gh stack merge` (gh-stack
+extension) merges every PR of the stack, or every PR up to a chosen one, into
+the base, all or nothing, with any of the repo's methods; a merge queue takes
+the stack as one unit. It has no head guard, so read each PR's head right
+before it. A bare number is read as a stack number first, then a PR number, so
+pass the stack's number to merge it whole:
+
+```bash
+gh stack merge <stack-number> --yes --merge     # or --squash, --rebase
+```
+
+**GitLab has no stack merge.** `glab stack` (experimental) creates, syncs, and
+reorders a stack but has no merge subcommand. Each MR lands on its own, from the
+bottom.
+
+**One at a time, retarget the next CR before the merge below it.** Deleting the
+merged branch strands the CR that targets it: GitHub closes a PR whose base is
+deleted unless it retargets it, and GitLab's retarget on source-branch removal
+depends on the instance. Move it first:
+
+```bash
+gh pr edit <next> --base <default-branch>
+glab mr update <next> --target-branch <default-branch>
+```
+
+**A retarget can reset the CR's approvals.** Moving a CR onto a new target
+changes its diff base, and a forge configured to reset approvals on change can
+treat that as one: on GitLab, a stacked MR retargeted onto the default branch
+after the MR below merged has come back with its approvals removed. Expect the
+CR above to need approving again before it can land.
+
+Landing one at a time keeps the branches above valid only where the merge
+leaves their commits in the default branch: a merge commit on either forge, or
+GitLab's fast-forward. A squash or a rebase merge lands new commits, and
+GitLab's semi-linear method and a GitHub base requiring up-to-date PRs refuse
+the next CR until it is rebased. `scripts/merge-stack.sh` decides which applies.
 
 ## Defaults `anchor` applies
 
@@ -222,6 +267,10 @@ links the wrong thing.
 
 ## PR create (GitHub)
 
+`/anchor:prepare-review` runs this through `scripts/prepare-review.sh --open`.
+anchor's `PreToolUse` hook denies the raw call (`[anchor:route-cr]`), so the
+block below is what the script runs, not a step to take by hand.
+
 ```bash
 # 1. Write the body to a unique temp path (see above).
 # 2. Create the draft PR, assigned to you.
@@ -248,6 +297,10 @@ the setting as `DELETE_BRANCH_ON_MERGE` and offers the repo edit; `/anchor:merge
 passes `--delete-branch` regardless.
 
 ## MR create (GitLab)
+
+`/anchor:prepare-review` runs this through `scripts/prepare-review.sh --open`.
+anchor's `PreToolUse` hook denies the raw call (`[anchor:route-cr]`), so what
+follows is what the script runs, not a step to take by hand.
 
 `glab mr create -d` only accepts a `<string>` (or opens an interactive editor —
 undriveable from an agent), so use the API form for a file-sourced body:
@@ -359,6 +412,12 @@ those writes. A label or milestone edit after `--write` still does.
 
 Editing the body of an existing CR. Back it up first (see above).
 
+This is what `prepare-review.sh --write` runs, recorded for the gaps between the
+forms. A session doesn't run it directly: anchor's `PreToolUse` guard denies a
+raw description write (and a raw `gh pr create` / `glab mr create`) as
+`[anchor:route-cr]` and sends it to `/anchor:prepare-review`, which checks the
+branch carries the code the description describes before it writes.
+
 ```bash
 # GitHub
 gh pr edit <num> --body-file /tmp/cr-body.aB3xKp.md
@@ -370,7 +429,7 @@ glab api -X PUT projects/:fullpath/merge_requests/<iid> \
 
 ## Mark a CR ready, and request reviewers
 
-The handoff at the end of a self-review: the author is happy with their own
+The final sign-off of a self-review: the author is happy with their own
 change and wants eyes on it. Both halves are separate calls, and neither is
 implied by the other — marking a CR ready does not name who should look at it.
 
@@ -629,8 +688,12 @@ most likely to be announced as an empty string without anyone noticing.
 
 ## Issue list
 
-Listing/ranking issues (the `backlog` skill). Fetch as JSON and rank client-side —
-neither CLI sorts by two keys in one pass.
+Listing/ranking issues. The `backlog` skill does this through
+`scripts/backlog.sh`, which also ties each issue to its CRs and branches (below).
+Fetch as JSON and rank client-side: neither CLI sorts by two keys in one pass.
+The description comes back in the same call (`body` on GitHub, which `--json`
+has to name; `description` on GitLab, always present), so a summary of each
+issue needs no `issue view` per issue.
 
 ```bash
 # GitHub — assigned to me, open
@@ -664,6 +727,19 @@ Known gaps:
   `jq 'sort_by(.updatedAt) | reverse | sort_by(.milestone.dueOn // "9999-12-31")'`
   (GitHub) / `jq 'sort_by(.updated_at) | reverse | sort_by(.due_date // "9999-12-31")'`
   (GitLab). The far-future sentinel sorts undated issues last.
+
+Tying an issue to the CRs that carry it:
+
+| | GitHub | GitLab |
+|--|--------|--------|
+| **Closing links** | `gh pr list --json closingIssuesReferences`, which an older `gh` rejects as an unknown field | not in `glab mr list` output; per MR it is `merge_requests/:iid/closes_issues`, one call each, so `backlog.sh` reads closing keywords from the description instead |
+| **Head commit** | `headRefOid` | `sha` |
+| **Draft** | `isDraft` | `draft` (`work_in_progress` on older servers) |
+| **Merged CRs** | `gh pr list --state merged` | `glab mr list --merged` |
+
+A closing keyword closes nothing when the CR merges into a branch other than the
+default, on either forge, which is how an issue ends up open after the CR that
+closes it has merged.
 
 ## Issue create
 
@@ -929,18 +1005,23 @@ glab api "projects/:fullpath/merge_requests/<iid>/discussions?per_page=100" \
 ```
 
 Each discussion carries `id` (needed for replies/resolution), `notes[]`
-(`author.username`, `body`), and — for line-anchored `DiffNote`s — a
-`position` (`new_path`, `new_line`, `old_line`).
+(`id`, `author.username`, `body`), and — for line-anchored `DiffNote`s — a
+`position` (`new_path`, `new_line`, `old_line`). A note has no URL field; its
+page is the MR's `web_url` plus `#note_<notes[0].id>`, which opens the MR with
+the thread in view.
 
 ```bash
 # GitHub — review threads with resolution state (REST doesn't expose it; use GraphQL)
 gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!){
   repository(owner:$owner,name:$repo){pullRequest(number:$pr){
     reviewThreads(first:100){nodes{id isResolved path line
-      comments(first:50){nodes{author{login} body databaseId}}}}}}}' \
+      comments(first:50){nodes{author{login} body databaseId url}}}}}}}' \
   -f owner=<owner> -f repo=<repo> -F pr=<num> \
   | jq '.data.repository.pullRequest.reviewThreads.nodes | map(select(.isResolved | not))'
 ```
+
+A comment's `url` is its thread on the PR's Files tab
+(`…/pull/<num>#discussion_r<databaseId>`); the first comment's is the thread's.
 
 ## Reply to a review thread
 
@@ -1040,7 +1121,35 @@ glab api "projects/:fullpath/pipelines/<pipeline-id>/jobs?per_page=100" \
 but the JSON-returning `gh run` / `glab api` forms above are what reason reliably
 from a script.
 
-## Binary upload (image attachments, GitLab)
+## Image upload (screenshots in a CR, issue, or comment)
+
+anchor's own writes host local images themselves: `prepare-review.sh --open` and
+`--write` for a CR description, and `scripts/host-images.sh <body-file>` before
+any other write. What follows is what those do, for reference.
+
+### GitHub: `gh --attach`
+
+`gh` 2.99.0 added `--attach <file>` to `pr create`, `pr edit`, `pr comment`,
+`issue create`, `issue edit`, and `issue comment`. It uploads the file to
+GitHub's user-attachments store (the one drag-and-drop uses, so the url doesn't
+depend on any branch) and, when the body references that file, rewrites the
+reference in place; a file the body doesn't reference is appended.
+
+```bash
+gh pr edit <num> --body-file /tmp/cr-body.aB3xKp.md --attach /abs/path/after.png
+# ![After](/abs/path/after.png) → ![After](https://github.com/user-attachments/assets/<uuid>)
+```
+
+- A relative reference resolves against the body file's directory, then the
+  working directory. `host-images.sh` rewrites each to an absolute path, so a
+  body copied elsewhere before the write still matches.
+- One `--attach` per file, not per reference: gh refuses the same file twice.
+- Needs push access to the repo; images up to 10 MB; no GitHub Enterprise
+  Server yet. If some uploads fail, gh still writes the body with the ones that
+  landed and exits non-zero.
+- No `--attach` on line-anchored review comments (`gh api` threads).
+
+### GitLab: `--form`, not `-F`
 
 `glab api` uploads a PNG straight through — no token, no `curl`, no web UI —
 **as long as you reach for `--form`, not `-F`/`--field`.** They look

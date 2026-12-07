@@ -70,9 +70,8 @@ git config --global anchor.edit.tool hx        # drafts: three chords end the re
   switching to revdiff are each one key pair ([Ending a
   review](#ending-a-review)). Vim gets the same chords; another editor ends a
   review by saving or by its exit code.
-- **A host**: run Claude Code inside tmux, iTerm2, or agterm, so a review opens
-  beside the session instead of failing for want of a terminal ([Where a review
-  opens](#review-hosts)).
+- **A host**: run Claude Code in one of the [supported hosts](#review-hosts), so a
+  review opens beside the session instead of failing for want of a terminal.
 
 ## How a key is named :id=key-naming
 
@@ -175,17 +174,23 @@ git config --global anchor.hints false
 ```
 
 A review names the keys that work it, in a box in its context:
-in revdiff, the keys that step through the changes and add an annotation, read
+in revdiff, the keys that step through the changes and leave a note, read
 from revdiff's own bindings so a key you remapped is named as remapped; in
 Helix or Vim, the chords that approve, reject, and switch to revdiff
 ([Ending a review](#ending-a-review)). Once you know them, `false` drops those rows, or tell the agent "hide
 hints" and it sets this for you. In revdiff, the keys share one Review box with
-the choices that end the review, and hiding the hints shrinks it to those
-choices.
+the `q`, `ZZ`, and `ZQ` rows that finish the review, and dismissing the hints
+leaves only those rows. A note on the box's last line dismisses them.
 
-To keep the hints in one mode only, qualify the key with it:
-`anchor.diff.hints` for revdiff, `anchor.edit.hints` for the editor. The
-qualified key wins over `anchor.hints`.
+Each kind of review says different things, so each keeps its hints under its
+own key, and the qualified key wins over `anchor.hints`:
+
+| Key | Hides the hints in |
+| --- | --- |
+| `anchor.edit.hints` | an editor review |
+| `anchor.diff.hints` | a revdiff review of a commit, CR description, issue, or release notes |
+| `anchor.review-read.hints` | the first pass of `/anchor:review`, where you read the change |
+| `anchor.items.hints` | a batch edit, and the items pass of `/anchor:review` |
 
 ### `anchor.reviewBudgetMins` :id=key-reviewbudgetmins
 
@@ -356,15 +361,16 @@ text and a status, so you choose with a save or a chord.
 
 | You want to | `diff` (revdiff) | `edit` in Helix or Vim | `edit` in another editor |
 | --- | --- | --- | --- |
-| **Approve** | `ZZ` with no notes of your own, or a single note saying `approve`, then `q`; to keep other notes as comments, put it on the `approve` line in `(context).md` | `ZZ` | Save and quit |
-| **Reject**: nothing the review gates happens | `ZQ` with no notes of your own, or a single note saying `reject`, then `q` | `ZQ`, or `:cq` | Quit with exit code 1, or save an empty buffer |
-| **Ask for changes** | Notes where they apply, with neither chosen, then `q` | `ZD`: saves and reopens the draft in revdiff to annotate | Save, then quit with exit code 3 |
-| **Leave without choosing** | Notes on both the `approve` and `reject` lines, then `q`; with no note, `q` asks for a verdict, and Esc goes back into the review | Quit without saving | Quit without saving |
-| **Switch tools** | A note on **Relaunch in `<editor>`**, then `q`: the review starts over in your editor | `ZD`, as above | Exit code 3, as above |
+| **Approve** | `ZZ` with no notes of your own, or `q` and Approve; to keep other notes as comments, put a note on the `ZZ` row in `(context).md` | `ZZ` | Save and quit |
+| **Reject**: nothing the review gates happens | `ZQ` with no notes of your own, or `q` and Reject | `ZQ`, or `:cq` | Quit with exit code 1, or save an empty buffer |
+| **Ask for changes** | Notes where they apply, then `q` | `ZD`: saves and reopens the draft in revdiff to annotate | Save, then quit with exit code 3 |
+| **Leave without choosing** | `q` with no note, then Esc to go back into the review | Quit without saving | Quit without saving |
+| **Switch tools** | — | `ZD`, as above | Exit code 3, as above |
 
-**Relaunch** is offered where the review carries a draft (a commit message, a
-CR description, an issue body, release notes) and your editor can open. Any
-notes you left beside it go into the editor's context, so none is lost.
+A batch edit and the items pass of `/anchor:review` end differently, since a
+note there answers one item rather than asking for changes: `q` always opens a
+Confirm box counting what your answers decide, where `Z` confirms, `Q` stops,
+and Esc goes back with your answers kept.
 
 In revdiff, `e` opens the file under the cursor in `$EDITOR`. On a
 description, issue body, or release notes, what you save becomes the draft, and
@@ -382,9 +388,8 @@ The verdict words are `lgtm`, `ship it`, `approve`, and `accept`, and `reject`,
 `stop`, `abort`, and `cancel`, with case and a trailing `.` or `!` ignored. A
 word counts only alone: beside other notes it is one more note, and `lgtm, but
 rename it` asks for the rename. In a batch or an `/anchor:review` round, a word
-on an item's note or row answers that item (`reject` drops it), so the word that
-decides the whole review goes in `(context).md`, off the rows; answers on the
-items don't count against it.
+on an item's note or row answers that item (`reject` drops it), and the whole
+review is decided in the Confirm box `q` opens.
 
 The chords are `anchor`'s, for the review alone: Helix reads them from a
 workspace `.helix/config.toml` in the buffer's directory and merges them over
@@ -516,19 +521,17 @@ can miss the one `anchor` opens. `REVDIFF_CONFIG` is the exception: `anchor`
 reads it and passes the path through as `--config`. See
 [revdiff's options](https://revdiff.com/docs.html#options) for the full list.
 
-**How a revdiff review ends.** `(context).md` has a Review box: leave a single
-note saying `approve` or `reject`, then quit with `q`. With no notes of your
-own, `ZZ` approves and `ZQ` rejects: `Z` quits revdiff, and the second key
-answers the box that asks for a verdict. The rest, and how it compares with an editor review, is in [Ending a
+**How a revdiff review ends.** Quit with `q`. With no notes of your own, the
+pane asks you to approve or reject; any note sends the draft back for another
+look. `ZZ` approves and `ZQ` rejects in one go: `Z` quits revdiff, and the second
+key answers the box that asks for a verdict. The rest, and how it compares with an editor review, is in [Ending a
 review](#ending-a-review). A review of one drafted file (a CR description, an
 issue body, release notes) opens the same way, in a scratch repo that holds the
 draft and `(context).md`.
 
 revdiff renders in a terminal, so this tool needs somewhere `anchor` can put
-one: a tmux popup inside tmux, a split of the calling session on iTerm2, or an
-overlay on the calling session in agterm. It
-reaches exactly as far as an editor review does
-([Where a review opens](#review-hosts)). Where there is none, a revdiff review
+one ([supported hosts](#review-hosts)), and reaches exactly as far as an
+editor review does. Where there is none, a revdiff review
 reports `no-verdict` naming that rather than opening on nothing.
 
 #### Review config: `edit` :id=review-config-edit
@@ -553,8 +556,8 @@ Rungs 4 and 5 are where `anchor` goes past git: git's chain ends at 4, and a
 session that exports `GIT_EDITOR=true` with nothing else set would otherwise
 have no editor at all on a machine where `git commit` opens one.
 
-Which of the two comes first depends on where `anchor` can draw. Inside tmux, or
-an iTerm2 or agterm session, it can open a terminal (see below), so it takes the editor
+Which of the two comes first depends on where `anchor` can draw. Inside tmux or
+zellij, or an iTerm2 or agterm session, it can open a terminal (see below), so it takes the editor
 `git commit` would open and puts it in a pane it labels, focuses, and closes
 behind you. With nowhere to host a terminal — a plain SSH session, a CI step —
 VS Code's own window is the only thing that reaches you at all.
@@ -580,7 +583,7 @@ happens, so the fix arrives with the failure. Rung 5 stays narrow to the VS Code
 family for the same reason the flags are read rather than guessed: an editor
 `anchor` doesn't know is a `core.editor` away.
 
-##### Where a review opens :id=review-hosts
+##### Supported hosts :id=review-hosts
 
 A terminal editor needs a terminal, and so does a diff viewer. Claude Code gives
 a plugin none, so `anchor` puts one up — and both kinds of review reach the same
@@ -589,6 +592,7 @@ set, in this order:
 | Host | When it's used |
 |---|---|
 | tmux popup | You're inside tmux. |
+| A zellij floating pane | You're inside zellij 0.44 or later. It opens on the tab the session is in, even when you're looking at another, and closes when you quit. From WSL under a zellij running on Windows, `anchor` calls `zellij.exe` and the pane runs the review through `wsl.exe`. Both need to be on the `PATH`, and `WSLENV` has to name `ZELLIJ`, `ZELLIJ_SESSION_NAME`, and `ZELLIJ_PANE_ID`, so the session and pane reach the WSL shell. Not from Git Bash. |
 | A blocking GUI editor's own window | `edit` reviews only — the editor draws its own window, so no terminal is needed. |
 | An iTerm2 split | The calling session can be named — sideways on a wide window, below on a narrow one, and closed again when you quit. |
 | An agterm overlay | The calling session can be named (`AGTERM_SESSION_ID`) and `agtermctl` is on `PATH`. A floating panel over that session, opened in place without switching tabs and closed again when you quit. While it waits, the session's sidebar row shows the blocked status. |

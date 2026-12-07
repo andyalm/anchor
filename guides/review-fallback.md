@@ -55,7 +55,11 @@ who scrolls to the bottom meets the failure before the choice.
 
 **Ask with a choice that names what it does.** The question goes through
 `AskUserQuestion`, header `Unreviewed`, and the option that publishes names the
-remote action and that no tool graded it:
+remote action and that no tool graded it. Ask it as
+[asking-for-approval.md](asking-for-approval.md) sets out: alone in its
+message, never batched with the Write that saved the draft, and with a drafted
+document as the `preview` of the option that publishes it, since the dialog can
+cover the reply above it:
 
 | Option | When |
 | --- | --- |
@@ -122,9 +126,10 @@ depends on what was under review.
 
 **A drafted document** — put the full body in a fenced block in your reply.
 Running a command that prints it shows the user nothing, for the reasons
-[execute-quietly](/guides/execute-quietly) sets out. Then ask as "Mark the
-reply as a failed review" above sets out, with copy only and edit beside the ⚠️
-option that writes it.
+[execute-quietly](/guides/execute-quietly) sets out. Then, in a message of its
+own, ask as "Mark the reply as a failed review" above sets out, with copy only
+and edit beside the ⚠️ option that writes it, and the body as that option's
+`preview` ([asking-for-approval.md](asking-for-approval.md)).
 
 **A changeset** — walk the hunks. (`/anchor:review` has no rung here: its
 review is the notes revdiff carries, so it stops and names what's missing
@@ -152,6 +157,11 @@ The exception is a tool that was never tried: where the probe named a
 substitute because the configured tool is absent, launching the substitute is a
 first attempt, not a retry.
 
+**`raw.exitCode: "sandboxed"` is a first attempt still owed, not a failed
+one**: the agent's command sandbox refused to open the pane, and the tool never
+ran. Run the identical command again outside the sandbox (in Codex, with
+escalated permissions), without the error banner.
+
 **`raw.exitCode: "unsaved"`, `"pane-closed"`, and `"undecided"` are neither
 this case nor a step here**: all three are re-openable, and DIFF-14 and DIFF-42
 treat them that way. The tool worked. On `undecided` the reviewer quit without
@@ -173,6 +183,6 @@ was nowhere to open a pane, close with what would give one rather than only the
 degradation:
 
 > No terminal to open revdiff in, so this was reviewed in chat. Run the session
-> inside tmux, iTerm2, or agterm and the next review opens beside it.
+> inside tmux, zellij, iTerm2, or agterm and the next review opens beside it.
 
 Once per flow, at the end, and never in place of doing the rung.

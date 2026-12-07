@@ -149,7 +149,7 @@ Requirement: RULE-02 in [SPEC](/spec).
 | [`/anchor:resolve-feedback`](/skills/resolve-feedback) | Work a CR's review threads to done, one by one |
 | [`/anchor:merge`](/skills/merge) | Check the merge gates, wait on the pipeline, then land the CR and clean up |
 | [`/anchor:release`](/skills/release) | Work out what's shipping, recommend a version, draft the notes, publish |
-| [`/anchor:backlog`](/skills/backlog) | Rank the forge issues assigned to you so you can pick what to work on next |
+| [`/anchor:backlog`](/skills/backlog) | Rank your issues with work already in flight first, and flag stale ones |
 | [`/anchor:issue`](/skills/issue) | File a new forge issue that leads with why the work is needed |
 | [`/anchor:pipeline`](/skills/pipeline) | Report a commit's forge pipeline state, or watch until it settles |
 
@@ -206,8 +206,8 @@ path of least resistance.
   `(context).md`, preloaded notes, and Review box carry the verdict, and it marks
   which diff side each annotation sits on. Without revdiff 1.14 or later, a diff
   review stops before it opens and names the install. It renders in a terminal,
-  so `anchor` opens it in one it hosts itself: a tmux popup, or an iTerm2 split
-  of the session you are in. With [helix](https://github.com/helix-editor/helix)
+  so `anchor` opens it in one it hosts itself, beside the session you are in
+  ([supported hosts](/guides/configuring?id=review-hosts)). With [helix](https://github.com/helix-editor/helix)
   for drafts, it is the
   [recommended setup](/guides/configuring?id=recommended-setup).
 

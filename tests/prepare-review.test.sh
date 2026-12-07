@@ -57,6 +57,7 @@ cat > "$bin/gh" <<'EOF'
 set -euo pipefail
 printf 'gh %s\n' "$*" >> "$CALL_LOG"
 case "${1:-}" in
+  --version) echo "gh version ${GH_VERSION:-2.104.0} (2026-11-12)" ;;
   pr)
     case "${2:-}" in
       view)   [[ -s "$CR_JSON" ]] || exit 1; cat "$CR_JSON" ;;
@@ -118,11 +119,14 @@ case "${1:-}" in
   api)
     case "${2:-}" in
       user) echo '{"username":"tester"}' ;;
+      --method) [[ "${3:-}" == POST && "${4:-}" == projects/16529/uploads && "${5:-}" == --form ]] \
+                  || { echo "stub glab: unhandled api upload: $*" >&2; exit 1; }
+                printf '{"url":"/uploads/h/%s"}\n' "$(basename "${6#file=@}")" ;;
       -X) [[ "${3:-}" == PUT && "${4:-}" == projects/:fullpath/merge_requests/* ]] \
             || { echo "stub glab: unhandled api write: $*" >&2; exit 1; }
           cp "${6#description=@}" "$WRITTEN_BODY" ;;
       projects/:fullpath)
-        printf '{"merge_requests_template":%s}\n' \
+        printf '{"id":16529,"merge_requests_template":%s}\n' \
           "$([[ -n "${GL_MR_TEMPLATE_SETTING:-}" ]] && jq -Rs . <<<"$GL_MR_TEMPLATE_SETTING" || echo null)" ;;
       projects/*/templates/merge_requests)
         [[ "${GL_TPL_FAIL:-}" == 1 ]] && { echo "stub glab: 403" >&2; exit 1; }
@@ -628,7 +632,11 @@ written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$draft" 
 
 redrafted prose
 
-$section" ]] || fail "the section should follow the redrafted prose: $(cat "$WRITTEN_BODY")"
+<!-- anchor:review-status
+{
+\"k\": {\"rounds\":1,\"result\":\"approved\"}
+}
+-->" ]] || fail "the section should follow the redrafted prose, a commit to a line: $(cat "$WRITTEN_BODY")"
 [[ "$(cat "$draft")" == "## Context
 
 redrafted prose" ]] || fail "the reviewed draft should be left as approved: $(cat "$draft")"
@@ -640,8 +648,8 @@ jq '.body = "prose\n\n<!-- anchor:review-status {\"k\":{\"rounds\":2,\"result\":
   "$CR_AFTER_CREATE" > "$CR_JSON"
 written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$draft" \
   --status-section "$(key "$out" CR_REVIEW_STATUS_PATH)" --cr 7)
-grep -q '"late":{"rounds":1' "$WRITTEN_BODY" || fail "a round recorded since recon should survive: $(cat "$WRITTEN_BODY")"
-grep -q '"k":{"rounds":2' "$WRITTEN_BODY" || fail "the CR's own count wins over the carried one: $(cat "$WRITTEN_BODY")"
+grep -q '^"late": {"rounds":1' "$WRITTEN_BODY" || fail "a round recorded since recon should survive: $(cat "$WRITTEN_BODY")"
+grep -q '^"k": {"rounds":2' "$WRITTEN_BODY" || fail "the CR's own count wins over the carried one: $(cat "$WRITTEN_BODY")"
 jq '.body = "prose"' "$CR_AFTER_CREATE" > "$CR_JSON"
 empty_section="$work/empty-section.md"
 : > "$empty_section"
@@ -659,8 +667,20 @@ written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$draft" 
 [[ "$(key "$written" CR_WRITTEN)" == 1 ]] || fail "GitLab --write should report the write: $written"
 grep -qF 'glab api -X PUT projects/:fullpath/merge_requests/7 ' "$CALL_LOG" \
   || fail "GitLab writes through the API PUT: $(cat "$CALL_LOG")"
-[[ "$(tail -n 1 "$WRITTEN_BODY")" == "$section" ]] || fail "GitLab's write carries the section: $(cat "$WRITTEN_BODY")"
+[[ "$(tail -n 3 "$WRITTEN_BODY" | head -n 1)" == '"k": {"rounds":1,"result":"approved"}' ]] || fail "GitLab's write carries the section: $(cat "$WRITTEN_BODY")"
 ok "--write lands the description on GitLab through the API"
+
+# A placeholder deep-links.sh --expand didn't finish never reaches the forge:
+# the write stops naming it, and the CR keeps the body it had.
+# shellcheck disable=SC2016
+printf -- '- [`a`](<anchor:app.txt#private async Task<int> Run>) — unexpanded\n\nUsed by /anchor:review.\n' > "$work/unexpanded.md"
+: > "$CALL_LOG"
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$work/unexpanded.md" \
+  --status-section "$(key "$out" CR_REVIEW_STATUS_PATH)" --cr 7) && fail "--write should refuse an unexpanded placeholder: $written"
+[[ "$(key "$written" CR_WRITE_ERROR)" == *'](<anchor:app.txt#private async Task<int> Run>)'* ]] \
+  || fail "the refusal should name the placeholder: $written"
+! grep -qF 'merge_requests/7 ' "$CALL_LOG" || fail "nothing should be written: $(cat "$CALL_LOG")"
+ok "--write refuses a body still holding a deep-link placeholder, and names it"
 
 # A write lands only on the CR the checkout's branch backs. CR numbers are shared
 # across a project, so a number taken from anywhere but this branch's own CR (a
@@ -705,27 +725,103 @@ $section" ]] || fail "the backup should hold the description as the CR had it: $
   || fail "the backup should outlive the temp dir, under the repo's git dir: $backup"
 ok "--write backs up the description it replaces"
 
+# Local screenshots go up with the write on both forges (FORGE-14). GitHub's
+# write names each by its absolute path and passes it to `gh --attach`, which
+# uploads it and repoints the reference; GitLab's uploads each and writes the
+# url. Either way the approved draft keeps its local paths.
+shots="$work/shots"
+mkdir -p "$shots"
+printf 'png' > "$shots/after.png"
+img_draft="$shots/draft.md"
+printf '## Context\n\n![After](after.png)\n\n![Remote](https://example.com/x.png)\n' > "$img_draft"
+abs_shot="$(cd "$shots" && pwd -P)/after.png"
+
+repo="$(make_repo github.com gh-write-images)"
+gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+cp "$CR_AFTER_CREATE" "$CR_JSON"
+: > "$CALL_LOG"
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7)
+[[ "$(key "$written" CR_WRITTEN)" == 1 ]] || fail "GitHub --write with an image should write: $written"
+grep -qF -- "--attach $abs_shot" <(grep '^gh pr edit 7 --body-file ' "$CALL_LOG") \
+  || fail "the write should attach the screenshot by its absolute path: $(cat "$CALL_LOG")"
+grep -qF "![After]($abs_shot)" "$WRITTEN_BODY" || fail "the body gh sends should name the file it attaches: $(cat "$WRITTEN_BODY")"
+grep -qF '![Remote](https://example.com/x.png)' "$WRITTEN_BODY" || fail "a hosted image is left alone: $(cat "$WRITTEN_BODY")"
+grep -qF '![After](after.png)' "$img_draft" || fail "the approved draft keeps its local path: $(cat "$img_draft")"
+
+: > "$CALL_LOG"
+status=0
+written=$(GH_VERSION=2.98.1 bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7) || status=$?
+[[ $status -ne 0 && "$(key "$written" CR_WRITE_ERROR)" == *"gh 2.99.0 or later"* ]] \
+  || fail "a gh without --attach should stop the write and say what to upgrade: $status $written"
+! grep -qF 'gh pr edit' "$CALL_LOG" || fail "nothing should be written without the images: $(cat "$CALL_LOG")"
+
+printf '![Gone](missing.png)\n' > "$work/missing-shot.md"
+: > "$CALL_LOG"
+status=0
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$work/missing-shot.md" --cr 7) || status=$?
+[[ $status -ne 0 && "$(key "$written" CR_WRITE_ERROR)" == *missing.png*broken* ]] \
+  || fail "a reference to no file should stop the write: $status $written"
+! grep -qF 'gh pr edit' "$CALL_LOG" || fail "a broken image should not be written: $(cat "$CALL_LOG")"
+
+repo="$(make_repo github.com gh-open-images)"
+: > "$CR_JSON"
+gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+: > "$CALL_LOG"
+out=$(bash "$prepare_review_sh" --repo "$repo" --open --title 'A change' --body-file "$img_draft")
+[[ "$(key "$out" CR_CREATED)" == 1 ]] || fail "--open with an image should open the PR: $out"
+grep -qF -- "--attach $abs_shot" <(grep '^gh pr create' "$CALL_LOG") \
+  || fail "the create should attach the screenshot: $(cat "$CALL_LOG")"
+
+repo="$(make_repo gitlab.com gl-write-images)"
+glab_mr_json "$(git -C "$repo" rev-parse HEAD)" true false
+cp "$CR_AFTER_CREATE" "$CR_JSON"
+: > "$CALL_LOG"
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7)
+[[ "$(key "$written" CR_WRITTEN)" == 1 ]] || fail "GitLab --write with an image should write: $written"
+grep -qF -- "glab api --method POST projects/16529/uploads --form file=@$abs_shot" "$CALL_LOG" \
+  || fail "GitLab should upload the screenshot with --form: $(cat "$CALL_LOG")"
+grep -qF '![After](/uploads/h/after.png)' "$WRITTEN_BODY" || fail "GitLab's body should carry the upload url: $(cat "$WRITTEN_BODY")"
+grep -qF '![After](after.png)' "$img_draft" || fail "the approved draft keeps its local path: $(cat "$img_draft")"
+ok "local screenshots upload with the write on both forges, and the draft keeps its paths"
+
+# The Review status section is carried from the CR as it stands, not from the
+# approved draft, so an image path written into it never uploads.
+printf 'secret' > "$shots/secret.png"
+planted='<!-- anchor:review-status {"k":{"rounds":1,"result":"approved","notes":["![x]('"$shots"'/secret.png)"]}} -->'
+repo="$(make_repo github.com gh-write-planted)"
+gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
+jq --arg s "$planted" '.body = "seeded body\n\n" + $s + "\n"' "$CR_AFTER_CREATE" > "$CR_JSON"
+: > "$CALL_LOG"
+written=$(bash "$prepare_review_sh" --repo "$repo" --write --body-file "$img_draft" --cr 7)
+[[ "$(key "$written" CR_WRITTEN)" == 1 ]] || fail "a write over a planted section should still write: $written"
+grep -qF -- "--attach $abs_shot" <(grep '^gh pr edit 7 --body-file ' "$CALL_LOG") \
+  || fail "the draft's own screenshot should still attach: $(cat "$CALL_LOG")"
+! grep -qF 'secret.png' <(grep '^gh pr edit' "$CALL_LOG") \
+  || fail "an image in the Review status section should never upload: $(cat "$CALL_LOG")"
+ok "--write uploads only the approved prose's images, never one in the Review status section"
+
 # Rounds the branch's commits had before the CR existed come from the local
 # record: a pending CR's section holds them, and an existing section gains the
 # commits it has no round for, keeping its own.
 repo="$(make_repo github.com gh-local-record)"
 : > "$CR_JSON"
 patch=$(git -C "$repo" show --format= HEAD | git patch-id --stable | cut -d' ' -f1)
+sha=$(git -C "$repo" rev-parse HEAD)
 mkdir -p "$repo/.git/anchor"
 jq -n --arg p "$patch" '{($p): {rounds: 1, by: ["me"], result: "approved", kind: "agent-assisted"},
   "elsewhere": {rounds: 2, by: ["me"], result: "approved"}}' > "$repo/.git/anchor/review-status.json"
 out=$(bash "$prepare_review_sh" --repo "$repo")
 [[ "$(key "$out" CR_PENDING)" == 1 ]] || fail "expected a pending CR: $out"
 section_file="$(key "$out" CR_REVIEW_STATUS_PATH)"
-grep -q "\"$patch\":{\"rounds\":1" "$section_file" || fail "a pending CR's section carries the branch's rounds: $(cat "$section_file")"
+grep -q "^\"$sha\": {\"patch\":\"$patch\",\"rounds\":1" "$section_file" || fail "a pending CR's section carries the branch's rounds: $(cat "$section_file")"
 ! grep -q elsewhere "$section_file" || fail "another branch's commits stay out of the section: $(cat "$section_file")"
 
 gh_pr_json "$(git -C "$repo" rev-parse HEAD)" OPEN
 jq '.body = "prose\n\n<!-- anchor:review-status {\"k\":{\"rounds\":3,\"result\":\"approved\"}} -->\n"' "$CR_AFTER_CREATE" > "$CR_JSON"
 out=$(bash "$prepare_review_sh" --repo "$repo" --cr 7)
 section_file="$(key "$out" CR_REVIEW_STATUS_PATH)"
-grep -q '"k":{"rounds":3' "$section_file" || fail "an existing section keeps its rounds: $(cat "$section_file")"
-grep -q "\"$patch\":{\"rounds\":1" "$section_file" || fail "an existing section gains the local rounds: $(cat "$section_file")"
+grep -q '^"k": {"rounds":3' "$section_file" || fail "an existing section keeps its rounds: $(cat "$section_file")"
+grep -q "^\"$sha\": {\"patch\":\"$patch\",\"rounds\":1" "$section_file" || fail "an existing section gains the local rounds: $(cat "$section_file")"
 ok "the local record's rounds for the branch's commits are carried into the section"
 
 repo="$(make_repo gitlab.com gl-state-explicit)"

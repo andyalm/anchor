@@ -53,11 +53,13 @@ anchor_forge_self() {
 }
 
 # Replace CR <iid>'s description with <file>. On failure it prints the CLI's
-# output and returns 1.
+# output and returns 1. Arguments after <file> go to `gh pr edit` (the
+# `--attach` flags anchor_host_body_images hands back); GitLab takes none, since
+# its images are uploaded into the body beforehand.
 anchor_cr_write_description() {
   local out
   case "$1" in
-    github) out=$(gh pr edit "$2" --body-file "$3" 2>&1) ;;
+    github) out=$(gh pr edit "$2" --body-file "$3" "${@:4}" 2>&1) ;;
     gitlab) out=$(glab api -X PUT "projects/:fullpath/merge_requests/$2" -F "description=@$3" 2>&1) ;;
     *)      out="origin is neither GitHub nor GitLab"; false ;;
   esac || { printf '%s\n' "$out"; return 1; }
@@ -73,6 +75,22 @@ anchor_cr_reference() {
   path="${path%/-/merge_requests/*}"
   path="${path%/merge_requests/*}"
   printf '%s%s%s%s\n' "${path##*/}" "$gap" "$mark" "$n"
+}
+
+# The repo's name, for a header a person reads: the project `origin` names, else
+# the directory of the main checkout. Not the checkout's own directory, which in
+# a linked worktree is named for the worktree (often the branch), not the repo.
+anchor_repo_name() {
+  local url name common
+  url=$(git remote get-url origin 2>/dev/null || true)
+  name="${url%/}"; name="${name%.git}"; name="${name##*[/:]}"
+  if [[ -z "$name" ]] && common=$(git rev-parse --git-common-dir 2>/dev/null); then
+    common=$(cd "$common" 2>/dev/null && pwd -P) || common=""
+    if [[ "${common##*/}" == .git ]]; then name="${common%/.git}"; name="${name##*/}"
+    else name="${common##*/}"; name="${name%.git}"; fi
+  fi
+  [[ -n "$name" ]] || name=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)")
+  printf '%s\n' "$name"
 }
 
 anchor_repo_web_url() {

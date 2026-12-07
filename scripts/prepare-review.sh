@@ -197,6 +197,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/review-status.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
 # shellcheck source=lib/backup.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/backup.sh"
+# shellcheck source=lib/attachments.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/attachments.sh"
 # shellcheck source=lib/stack.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/stack.sh"
 
@@ -386,11 +388,18 @@ if [[ "$do_open" -eq 1 ]]; then
     exit 1
   fi
   open_base="${onto:-$default_branch}"
+  # The local images the draft embeds go up with the create, into a copy, so
+  # the approved draft keeps its local paths for the --write that follows.
+  create_body="$(anchor_tmpfile cr-desc-create md)"
+  cp "$open_body" "$create_body"
+  host_err="$(anchor_tmpfile cr-images-err txt)"
+  anchor_host_body_images "$forge" "$create_body" "$(dirname "$open_body")" > "$host_err" \
+    || { echo "CR_CREATE_ERROR=nothing was opened: $(cat "$host_err")"; exit 1; }
   case "$forge" in
     gitlab)
       username=$(glab api user 2>/dev/null | jq -r '.username // empty' || true)
       if ! create_err=$(glab mr create --draft --yes \
-            --title "$open_title" --description "$(cat "$open_body")" \
+            --title "$open_title" --description "$(cat "$create_body")" \
             --target-branch "$open_base" --remove-source-branch \
             --assignee "$username" 2>&1); then
         echo "CR_CREATE_ERROR=glab mr create failed: $create_err"
@@ -401,7 +410,8 @@ if [[ "$do_open" -eq 1 ]]; then
       # `gh pr create` has no branch-deletion flag — GitHub carries no per-PR
       # field for it, only the repo-wide setting read below.
       if ! create_err=$(gh pr create --draft --assignee @me --base "$open_base" \
-            --title "$open_title" --body-file "$open_body" 2>&1); then
+            --title "$open_title" --body-file "$create_body" \
+            ${ANCHOR_ATTACH_ARGS[@]+"${ANCHOR_ATTACH_ARGS[@]}"} 2>&1); then
         echo "CR_CREATE_ERROR=gh pr create failed: $create_err"
         exit 1
       fi
@@ -462,6 +472,14 @@ if [[ "$do_write" -eq 1 ]]; then
     echo "CR_WRITE_ERROR=$cr_url is from branch '${cr_branch:-<unknown>}', not '$branch'; refusing to write another branch's CR"
     exit 1
   fi
+  # A deep-link placeholder still in the body is one deep-links.sh --expand
+  # didn't finish, and written as it stands it publishes as raw `anchor:` text.
+  # `/anchor:<skill>` is prose naming a skill, never a link destination.
+  unexpanded=$(grep -oE '\]\(<?anchor:[^)]*\)?' "$open_body" 2>/dev/null | sort -u | paste -sd ' ' - || true)
+  if [[ -n "$unexpanded" ]]; then
+    echo "CR_WRITE_ERROR=the body still holds deep-link placeholders deep-links.sh --expand didn't finish, so nothing was written: $unexpanded"
+    exit 1
+  fi
   backup_path=$(anchor_backup_path "cr-$cr_iid" md)
   printf '%s' "$cr_desc" > "$backup_path"
   fresh_desc="$(anchor_tmpfile cr-desc-fresh md)"
@@ -474,17 +492,25 @@ if [[ "$do_write" -eq 1 ]]; then
       || { echo "PREPARE_ERROR=--status-section holds data that isn't JSON" >&2; exit 1; }
   fi
   rounds=$(jq -c --argjson cr "$fresh_rounds" '. + $cr' <<<"$carried_rounds")
+  # Only the approved prose's images upload. The Review status section is
+  # rebuilt from the CR as it stands, which anyone who can edit it can write
+  # to, so an image path in it is never read, let alone uploaded.
+  hosted_body="$(anchor_tmpfile cr-desc-hosted md)"
+  cp "$open_body" "$hosted_body"
+  host_err="$(anchor_tmpfile cr-images-err txt)"
+  anchor_host_body_images "$forge" "$hosted_body" "$(dirname "$open_body")" > "$host_err" \
+    || { echo "CR_WRITE_ERROR=nothing was written: $(cat "$host_err")"; exit 1; }
   write_body="$(anchor_tmpfile cr-desc-write md)"
   status_carried=0
   if [[ "$rounds" != '{}' ]]; then
     section_file="$(anchor_tmpfile cr-review-status-write md)"
     review_status_section "$rounds" > "$section_file"
-    review_status_splice "$open_body" "$section_file" > "$write_body"
+    review_status_splice "$hosted_body" "$section_file" > "$write_body"
     status_carried=1
   else
-    cp "$open_body" "$write_body"
+    cp "$hosted_body" "$write_body"
   fi
-  write_err=$(anchor_cr_write_description "$forge" "$cr_iid" "$write_body") \
+  write_err=$(anchor_cr_write_description "$forge" "$cr_iid" "$write_body" ${ANCHOR_ATTACH_ARGS[@]+"${ANCHOR_ATTACH_ARGS[@]}"}) \
     || { echo "CR_WRITE_ERROR=the description write failed: $write_err"; exit 1; }
   echo "RESOLVED_VIA=$RESOLVED_VIA"
   echo "FORGE=$forge"
@@ -636,6 +662,9 @@ if [[ "$on_default" -eq 0 ]] && git rev-parse --verify --quiet "origin/${base_br
   local_rounds=$(review_status_pick "$local_data" "$branch_base" HEAD)
   cr_rounds=$(review_status_data "$review_status_path") \
     || { echo "PREPARE_ERROR=the CR's Review status section holds data that isn't JSON; fix or delete its opening comment" >&2; exit 1; }
+  # Both sides under the branch's current shas, so a commit the CR recorded
+  # before a rebase is the same key the local record has for it.
+  cr_rounds=$(review_status_rekey "$cr_rounds" "$branch_base" HEAD)
   if jq -e --argjson cr "$cr_rounds" 'keys - ($cr | keys) | length > 0' <<<"$local_rounds" >/dev/null; then
     review_status_section "$(jq -c --argjson cr "$cr_rounds" '. + $cr' <<<"$local_rounds")" > "$review_status_path"
   fi

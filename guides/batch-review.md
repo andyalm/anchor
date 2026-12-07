@@ -82,18 +82,22 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill <skill> --tool revdi
 link to it on the web, and says how to answer. Put the answer key in the reply, so nobody has to open the table to
 learn it:
 
-> Each item is a file: current text on the left, proposed on the right. Edit a
-> file to change it yourself, or leave a note on it to have it redrafted. Answer
-> `drop` on an item's note (or `no`, `skip`) to drop it. When you're done, leave a
-> single note in `(context).md`, off the rows, saying `approve` to send the items
-> as you left them or `reject` to stop with nothing published, then quit with `q`.
-> With nothing to change, `ZZ` sends the items as they are and `ZQ` stops.
+> Each item is a file: current text on the left, proposed on the right, with a
+> note on it. Answer on its note: do nothing to accept it, say what you want
+> instead to have it redrafted, or say `skip` to skip it. When you're done, quit
+> with `q`: the pane counts what your answers decide, and `Z` confirms, `Q`
+> stops with nothing published, and Esc goes back to your answers.
 
+A batch confirms in its pane (DIFF-51), so it closes `approved` or `rejected`.
 `rejected` publishes nothing: finish the batch and say so, with no error banner.
 `no-verdict` with `raw.exitCode` `undecided` means the reviewer quit without
 choosing: ask, with `AskUserQuestion`, whether to send the items as they left
 them, stop, or reopen the review, and read the answer as `approved`, `rejected`,
 or another launch.
+
+On `no-verdict` with `raw.exitCode` `sandboxed`, request permission to rerun
+the same batch launch outside the sandbox. Keep the prepared items and skip
+the error banner for this retry.
 
 Where the probe says revdiff can't open (`REVIEW_AVAILABLE=0`), or the review
 comes back any other `no-verdict` or with no `REVIEW_RETURNED` line, nothing publishes:
@@ -130,6 +134,17 @@ them before publishing anything. An item a general note changes is redrafted
 into the next round with the `change` items rather than published as changed,
 since the reviewer approved the text they saw. A note that asks to hold the
 batch holds all of it.
+
+A note that asks something (a `?` ending a sentence anywhere in it, outside
+code) is a question for you, whoever it seems to be for, and is
+in `questions` (each with the `item` it was asked on, or `null`) rather than in
+`notes`, `rowNotes`, or `general`: it changes no item's decision. Answer each one
+before acting on anything else, for real (read the code, check the fact) and
+saying where you aren't sure, then say what the answer changed, if anything.
+Post the answers in chat under **Answers**, each as ❓ the question verbatim
+with the answer under it. A batch whose only notes were questions is approved
+once they're answered, unless an answer changes an item, which then goes into
+the next round as a `change` (REVIEW-40).
 
 ## Publish, then go again for what changed
 

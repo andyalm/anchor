@@ -42,11 +42,12 @@ follow-up fix).
   A generated body is the costlier mistake of the two: where a workflow proxies the
   release body into the changelog, it permanently lands a list of unrelated prior
   CRs there. A release-workflow dispatch (`gh workflow run … -f bump=<level>`) is
-  the same publish. A hook denies these raw calls; when it does, invoke the skill
-  rather than handing the command to the user to run with `!`.
+  the same publish.
 
 The moment work needs a PR/MR body, an issue body, or release notes, hand off to
-the skill rather than improvising the `create` inline. Editing or querying an
+the skill rather than improvising the `create` inline. A hook denies the raw CR
+and release writes; when it does, invoke the skill rather than handing the
+command to the user to run with `!`. Editing or querying an
 *existing* CR, issue, or release — labels, assignees, state, comments, views —
 still uses the CLI directly.
 
@@ -61,6 +62,14 @@ PowerShell-only case are in
 `${CLAUDE_PLUGIN_ROOT}/guides/temp-paths.md`. (That's the skill
 writing the body it composed — the mechanical half — not a consumer
 hand-authoring one.)
+
+**Screenshots upload with the write, on GitHub as on GitLab.** Leave a local
+image in the body by its path; `prepare-review.sh` uploads it with a CR
+description, and for any other body run
+`${CLAUDE_PLUGIN_ROOT}/scripts/host-images.sh <body-file>` first: on GitHub it
+prints one `ATTACH=<path>` per image, each an `--attach <path>` to add to the
+`gh` write (gh 2.99.0+), and on GitLab it uploads and rewrites the references
+itself. Don't tell the user images need the web UI or ask them to drag files in.
 
 For anything beyond these basics — creation defaults, line-anchored
 discussions, the known CLI gaps and their workarounds — read the bundled

@@ -55,7 +55,7 @@
 # afterwards — so a draft saved into a pane that was then closed is still the
 # reviewer's answer, where the exit status alone would have thrown it away.
 # Where nothing was saved, the causes ride out as named `raw.exitCode` values —
-# `unsaved`, `pane-closed`, `no-pane`, `no-host` — so a consumer can say what
+# `unsaved`, `pane-closed`, `no-pane`, `sandboxed`, `no-host` — so a consumer can say what
 # happened rather than quote a status the editor never returned.
 #
 # An editor carries one artifact, so a review with no drafted artifact (a
@@ -82,6 +82,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../lib/review-host.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/tmpfile.sh"
 # shellcheck source=../../lib/callout.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/callout.sh"
+# shellcheck source=../../lib/forge-url.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/forge-url.sh"
 # shellcheck source=../../lib/hints.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/hints.sh"
 
@@ -133,7 +135,6 @@ Quit without saving, and you're asked what to do."
   printf '%s\n' "$review_title"
   jq -r '.[] | select(.label != "body" and .label != "opened by" and .label != "next")
     | "  \(.label): \(.value)"' <<<"$review_details_json"
-  [[ -z "${review_carried_notes:-}" ]] || printf '\nYour notes from the review you relaunched:\n%s\n' "$review_carried_notes"
 }
 
 editor_emit() {
@@ -181,9 +182,10 @@ editor_buffer_name() {
     printf '%s.%s' "$files_name" "$(editor_buffer_ext "$1")"
     return
   fi
-  if repo=$(git rev-parse --show-toplevel 2>/dev/null); then
+  if git rev-parse --show-toplevel >/dev/null 2>&1; then
+    repo=$(anchor_repo_name)
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
-    where="${repo##*/}@${branch//\//-}"
+    where="${repo}@${branch//\//-}"
   fi
   if [[ "$1" == commit-message ]]; then
     printf '%s/COMMIT_EDITMSG' "${where:-commit}"
@@ -441,6 +443,13 @@ emit_review() {
   # editor's exit code names a step that never happened — the editor was never
   # asked, or was still running when its terminal went away — and leaves the
   # user with a status to interpret instead of the thing to do next.
+  if [[ -n "$anchor_host_open_failure" ]]; then
+    local reason
+    reason=$(anchor_host_no_pane_reason)
+    echo "review-diff.sh: $reason" >&2
+    editor_emit no-verdict "$anchor_host_open_failure" "$reason"
+    return
+  fi
   case "$rc" in
     0) ;;
     "$editor_rc_reject")
@@ -448,9 +457,6 @@ emit_review() {
       return ;;
     "$editor_rc_no_host")
       editor_emit no-verdict no-host "no way to open the editor"
-      return ;;
-    "$anchor_host_rc_no_pane")
-      editor_emit no-verdict no-pane "the review pane could not be opened"
       return ;;
     "$anchor_host_rc_no_result")
       # The pane went away before the editor could report its status. What the

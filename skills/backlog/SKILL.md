@@ -1,121 +1,83 @@
 ---
 name: backlog
-description: List and rank the forge issues assigned to you so you can pick what to work on next — ranked by soonest due date, then most recently updated. Use whenever finding, browsing, surveying, or choosing the next issue/ticket to pick up, even when the user doesn't say "backlog" — e.g. "what's next?", "what should I work on?", "anything due soon?", "show my open issues", "show my open tickets". For filing or updating a single issue, use the `issue` skill instead.
+description: List and rank the forge issues assigned to you, work already in flight first, so you can pick what to work on next — each issue is checked against the open CRs and branches carrying it, each CR for its draft state and whether you've run /anchor:review on it, and stale issues are flagged for an /anchor:issue batch. Use whenever finding, browsing, surveying, or choosing the next issue/ticket or CR to pick up, even when the user doesn't say "backlog" — e.g. "what's next?", "what should I work on?", "anything due soon?", "show my open issues", "what's in flight?", "is my backlog stale?". For filing or updating a single issue, use the `issue` skill instead.
 ---
 
 # Backlog
 
-Find and rank the issues that are candidates for your next unit of work, so you can choose one — the read-only counterpart to the `issue` skill. Where `issue` *authors* a single issue (file a new one, or update a known one), `backlog` *surveys* what is already filed: it fetches, ranks, and points at the next thing to pick up. It never writes to the forge.
+Survey what is filed and what is already in flight, and point at the next thing to do. "What's next?" is rarely "which issue to start": a CR waiting on your review, or a reviewed draft waiting to be marked ready, is usually the cheapest step toward shipping something. `scripts/backlog.sh` gathers the facts and ranks them. This skill reads the scope from the query, presents what the script found, and proposes edits for stale issues. It writes nothing to the forge.
 
-The default view answers "what's next?" — **your** open issues, ranked by **soonest due date, then most recently updated**. So the item most likely to be next sits at the top.
-
-**Don't narrate your work.** Every step below is an operating instruction, not a script to read aloud — follow the execute-quietly discipline: `${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`. For this skill, the only things worth surfacing are a question you need answered, the ranked list, the recommended next pick, and — if the user opens one — its detail or URL.
-
-Issues = GitHub issues or GitLab issues. Pick the forge tool by the `origin` remote (`gh` / `glab`).
+**Don't narrate your work** (`${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`). Surface a question you need answered, the survey, and the next step. Report what you found, never what you didn't: no line saying an issue isn't stale, that a search for shipped work came up empty, or that there are no edits to propose. When there's nothing to say about a step, say nothing.
 
 ```mermaid
 %%{ init: { 'look': 'handDrawn' } }%%
 flowchart TD
-    Start(["/backlog [query]"]) --> Scope["Step 1: Resolve the scope from the query"]
-    Scope --> Fetch["Step 2: Fetch (forge JSON)"]
-    Fetch --> Rank["Step 3: Rank — due first, then most-recently-updated"]
-    Rank --> Present["Step 4: Present the list + recommend next"]
-    Present --> Pick{Open a pick?}
-    Pick -->|Yes| View(["View detail / open in browser"])
-    Pick -->|No| Done([Done])
+    Start(["/backlog [query]"]) --> Scope["Step 1: Scope"]
+    Scope --> Survey["Step 2: Survey"]
+    Survey --> Present["Step 3: Present and recommend"]
+    Present --> Stale{Stale issues?}
+    Stale -->|Yes| Groom["Step 4: Propose edits"]
+    Stale -->|No| Done([Done])
+    Groom --> Done
 ```
 
-## Target repo
+## Step 1: Scope
 
-By default this lists issues for the repo backing the working directory — pick the forge from its `origin` remote (`gh` for GitHub, `glab` for GitLab). But the user may ask about a *different* repo ("what's open in `payments-api`?"). Don't guess from a half-remembered slug — resolve the name:
+Map the query to the script's flags. With no query, or a bare "what's next?", pass none: the default (assigned to me, open) is the point, so never add a filter the user didn't ask for.
 
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-target.sh" <name>
-```
-
-Act on `TARGET_VIA`:
-
-- **`cwd`** — no match (`TARGET_NOTE` separates "no repo by that name" from "no authenticated forge to ask"). Fall back to the cwd `origin`. If the user clearly meant a repo that *didn't* resolve, say so rather than silently listing the cwd repo.
-- **`ambiguous`** — `TARGET_CANDIDATES` holds the matches as `[{key,url,local}]`. Present them with `AskUserQuestion`; proceed with the chosen entry.
-- **`resolved`** — exactly one match. Listing is pure-remote, so `TARGET_LOCAL` is not needed:
-  - `TARGET_FORGE` picks the CLI (`gh` / `glab`).
-  - **GitHub:** add `-R <TARGET_PROJECT>` to the `gh issue list` call.
-  - **GitLab:** add `-R <TARGET_URL>` to the `glab issue list` call (and `--hostname <TARGET_HOST>` is harmless if you prefer it explicit).
-
-## Step 1: Resolve the scope from the query
-
-The query after `/backlog` (if any) refines *which* issues to list. Map it to filter flags; when it's empty or a bare "what's next?", use the defaults. Never invent a filter the user didn't ask for — the default view is the point.
-
-| The user says… | Scope |
+| The user says… | Flags |
 |----------------|-------|
-| *(nothing)*, "what's next?", "what should I work on?" | **Default:** assigned to me, open |
-| "anything due soon?", "what's due?" | Default scope; the ranking already surfaces due-soonest first |
-| "everything open", "the whole backlog" | Drop the assignee filter; open only |
-| "unassigned…", "up for grabs" | No assignee, open |
-| "…bugs", "…labeled X" | Add the label filter |
-| "closed too", "including done" | State = all |
-| "assigned to <person>" | That assignee |
+| "everything open", "the whole backlog" | `--assignee any` |
+| "unassigned…", "up for grabs" | `--assignee none` |
+| "assigned to <person>" | `--assignee <login>` |
+| "…bugs", "…labeled X" | `--label X` (repeatable) |
+| "closed too", "including done" | `--state all` |
+| "untouched for a month" | `--stale-days <n>` (default 60) |
 
-Keep the default (**assigned to me + open**) unless the query clearly calls for something else. If the query is genuinely ambiguous about scope, ask once before fetching rather than guessing.
+If the user names another repo, resolve it with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-target.sh" <name>`. On `resolved`, pass `--repo <TARGET_LOCAL>` when it's set, else `--project <TARGET_PROJECT>` (GitHub) or `--project <TARGET_URL>` (GitLab). On `ambiguous`, ask with `AskUserQuestion` from `TARGET_CANDIDATES`. On `cwd`, say the name didn't resolve rather than quietly surveying the cwd repo.
 
-## Step 2: Fetch
-
-Fetch as JSON so Step 3 can rank client-side — the compound sort (due, then updated) is more than either CLI does in one `--sort`, so let the CLI filter and the ranking happen locally. Cap the fetch (`--limit` / `--per-page`) at a browseable size; the goal is "what's next," not the entire history.
+## Step 2: Survey
 
 ```bash
-# GitHub — default view (assigned to me, open)
-gh issue list --assignee "@me" --state open --limit 50 \
-  --json number,title,url,state,updatedAt,createdAt,milestone,labels,assignees
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/backlog.sh" [flags] [--repo <path> | --project <repo>]
 ```
 
-```bash
-# GitLab — default view (assigned to me, open — glab lists open by default;
-# --closed or --all widen it)
-glab issue list --assignee=@me --output json --per-page 50
-```
+Its header documents every key. `ISSUE=` lines arrive ranked, `CR=` lines arrive with those waiting on you first, and `NEXT=` is the recommended step. Take the order, the links, and `NEXT` as given rather than re-deriving them. `DETAILS=` names a file holding the descriptions of the top-ranked issues (20 unless the user asks to summarize more, `--details <n>`): read it before presenting, since the summaries in Step 3 come from it. Don't view issues one at a time to get what it already holds, or to fill in the ones past it. If a link looks wrong, say so in a note under the table. On `BACKLOG_AUTH=1`, ask the user to refresh their credentials: an auth failure is not an empty backlog.
 
-Adjust the filter flags per Step 1: GitHub uses `--search "no:assignee"` for unassigned, `--label <name>`, `--state all`; GitLab uses `--label <name>`, `--all` (open + closed), `--author`/`--assignee <username>`. The full flag set and known gaps are in the forge cookbook (`${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`).
+## Step 3: Present and recommend
 
-## Step 3: Rank
+Open with one line naming the scope (`Assigned to you · open`).
 
-Rank by **due date ascending (soonest first), then updated-at descending (most recently active first)**. Issues with no due date sort *after* all dated ones, and among themselves fall back to most-recently-updated — so the backlog you actually touch stays near the top even when nothing carries a due date.
+**In flight**, when there are `CR=` lines, gets one row per CR: the CR linked to its URL with its title, draft or ready, its `/anchor:review` state, its issues, and what it waits on, in words: *run `/anchor:review`*, *mark ready*, or *waiting on reviewers*, *on the author*, *on merge*.
 
-A stable sort composes the two keys cleanly: sort by the secondary key first, then by the primary. A missing due date maps to a far-future sentinel so it lands last:
+**Issues** gets the ranked table: **#**, **Title**, **Summary**, **In flight** (the CR and what it needs, the branch, or `—`), **Due**, **Updated** (relative). Add **Labels** only where any are set. **Summary** is what the issue asks for, from its description in `DETAILS`, in a phrase of about ten words that says something the title doesn't. Where the description is `_No description._`, or the issue is past the ones `DETAILS` holds, write `—`.
 
-```bash
-# GitHub — due is the milestone's due date (issues have no per-issue due date)
-jq 'sort_by(.updatedAt) | reverse | sort_by(.milestone.dueOn // "9999-12-31")'
-```
+Then the next step, from `NEXT`, with its one-line reason:
 
-```bash
-# GitLab — issues carry a native due_date
-jq 'sort_by(.updated_at) | reverse | sort_by(.due_date // "9999-12-31")'
-```
+| `NEXT` | Say |
+|--------|-----|
+| `review <cr> own:none` | `/anchor:review <cr>`: yours, and never reviewed |
+| `review <cr> own:partial` | `/anchor:review <cr>`: yours, pushed to since its last review |
+| `review <cr> theirs:…` | `/anchor:review <cr>`: a teammate's ready CR you haven't reviewed |
+| `ready <cr> own` | `/anchor:ready <cr>`: reviewed and still a draft |
+| `branch <#n> <branch>` | pick `<branch>` back up |
+| `issue <#n> -` | start `<#n>`, followed by two or three sentences from its description: the problem, and what done looks like |
+| `none` | nothing open in scope; offer the obvious widening |
 
-> **Why GitHub uses the milestone due date:** GitHub issues have no due-date field of their own — only milestones carry `dueOn`. So an issue's "due" is its milestone's due date when it has one, and absent otherwise. GitLab issues have a real `due_date`, so it's used directly. Call out this difference only if the user asks why a GitHub list looks undated.
+When `OVERDUE=` is present, name those issues in the same line, since they may outrank the work in flight, and let the user choose. Recommend only: run the next skill only when the user says to.
 
-## Step 4: Present and recommend
+## Step 4: Propose edits for stale issues
 
-Print a compact table — most-actionable at the top — with the columns that drove the ranking, so the order is self-explaining:
+An issue is stale when its flags or stage say so. Where none is, and the search below finds nothing, end at the next step: this step adds no output. Otherwise propose one edit for each:
 
-- **#** (number), **Title**, **Due** (the date, or `—` when none), **Updated** (relative, e.g. `2d ago`), and **Labels** only if any are set.
-- State column only when the scope includes more than open (e.g. "closed too").
-- Lead the table with a one-line scope summary: `Assigned to you · open · ranked by due ↑ then updated ↓`.
+| Flag or stage | Proposed edit |
+|---------------|---------------|
+| `landed` | close it, citing the CR that closed it |
+| `dup:#<n>` | close it as a duplicate of #n, once a glance confirms it's the same ask |
+| `overdue:<date>` | move it to the next milestone, or re-date it |
+| `idle:<days>d` | ask whether it's still wanted |
+| `old-branch` | ask whether to resume the branch or drop it |
 
-Then **recommend the next pick**: name the top-ranked issue and give the one-line reason it's first (soonest due, or most recently active when nothing is dated). Offer to open it — this skill stops at reading, so "open" means show its detail or the browser, not start work:
+The script can't see one kind: an issue whose ask the code already satisfies, shipped by a CR that never referenced it. Where a title names something concrete (a command, a skill, a flag, a file), look for it (`grep`, `git log --grep`) and include the issue only if you can cite the file or commit.
 
-```bash
-# GitHub — detail in the terminal, or open in the browser
-gh issue view <number>
-gh issue view <number> --web
-```
-
-```bash
-# GitLab
-glab issue view <iid>
-glab issue view <iid> --web
-```
-
-If the list is empty, say so plainly (e.g. "No open issues assigned to you") and suggest the obvious widening ("want the whole open backlog?") rather than presenting an empty table.
-
-On a 401/403 or other auth failure, surface it and ask the user to refresh credentials — don't retry or silently degrade (per the fail-fast-on-auth rule).
+Offer the edits with `AskUserQuestion` (multi-select, one option per edit, plus *None*), and hand the chosen ones to `/anchor:issue` as one batch ("Several issues at once"). That skill backs each issue up and gets approval of the exact text before writing it.

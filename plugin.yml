@@ -4,7 +4,7 @@
 # skills/rules/hooks sources — the projection job writes it, don't hand-edit it.
 
 name: anchor
-version: 2.0.1
+version: 2.2.0
 description: "One skill per step of the code-change lifecycle: file an issue, review the diff and commit, open and describe a change request, resolve review feedback, merge, release, and watch the pipeline. Supports multiple source forges (GitHub, GitLab)."
 author: chris-peterson
 repository: https://github.com/chris-peterson/anchor
@@ -77,7 +77,7 @@ events:
         happens with nothing of anchor's running, so a subscriber that has to
         account for those reconciles against the forge rather than waiting on
         this.
-      emitted_by: scripts/merge.sh
+      emitted_by: scripts/merge.sh, and scripts/merge-stack.sh for a GitHub stack landed in one operation
       fields:
         uri: the change request's web address
         title: its title, as the forge reports it
@@ -135,6 +135,75 @@ events:
         reads it with.
       emitted_by: scripts/review-diff.sh
       fields: {}
+    - key: pipeline.watched
+      when: >-
+        a skill is about to watch a commit's pipeline in the background: after a
+        push, a rebase, or a merge, on a merge gate waiting for green, or on an
+        explicit /anchor:pipeline watch. Announced from the foreground probe that
+        precedes the launch, because a background call's output reaches no hook
+        while it runs; a subscriber hears it before the watch starts polling. A
+        watch the after-push gate skips (turned off by config, or every run
+        already reported) announces nothing, and neither does a probe whose
+        forge read failed. No pipeline yet still announces, with `uri` empty:
+        the watch waits for one to appear.
+      emitted_by: scripts/pipeline-status.sh
+      fields:
+        uri:
+          describe: >-
+            the pipeline's web page; on GitHub, the run the commit's verdict
+            currently comes from. Present and empty when no pipeline exists for
+            the commit yet.
+          optional: true
+        sha: the commit watched, in full
+        branch: the ref the commit was resolved from
+        workflow:
+          describe: >-
+            the GitHub workflow the watch is scoped to, as the caller named it.
+            Present and empty for an unscoped watch, and always on GitLab.
+          optional: true
+        job:
+          describe: the one job the watch tracks, where it tracks one
+          optional: true
+        skill:
+          describe: the skill watching, as passed to `--skill`
+          optional: true
+    - key: pipeline.updated
+      when: >-
+        a watched pipeline changed in a way a subscriber can act on: its state
+        moved (the first sight of it, in flight to settled, pending to running),
+        or, once per watch, a job failed while the pipeline was still in flight.
+        Not every poll: a state already announced is not announced again, and
+        neither "no pipeline yet" nor a failed forge read is a state. Printed by
+        the background watch as it happens, so a subscriber reads it from the
+        finished task's output file, not from a hook on the launch. The last one
+        a watch announces is where the pipeline settled, unless the watch hit
+        its ceiling first.
+      emitted_by: scripts/pipeline-status.sh
+      fields:
+        uri: the pipeline's web page; on GitHub, the run the verdict came from
+        sha: the commit watched, in full
+        workflow:
+          describe: >-
+            the GitHub workflow the verdict came from. Present and empty on
+            GitLab.
+          optional: true
+        job:
+          describe: >-
+            the tracked job, in a watch of one job; `state` and `previous` are
+            then that job's
+          optional: true
+        state: >-
+          the normalized state now: running, pending, success, failed, canceled,
+          skipped, or manual
+        previous: >-
+          the state last announced by this watch, `none` before the first. Equal
+          to `state` on a job failure, which changes no state.
+        failed_job:
+          describe: the job that failed, on the early-failure announcement only
+          optional: true
+        failed_job_url:
+          describe: that job's web page, on the early-failure announcement only
+          optional: true
     - key: release.created
       when: >-
         release published a release, once the forge reports it exists. A repo
@@ -175,7 +244,7 @@ suite:
   describe:
     skills:
       amend: Fold the staged changes into the last commit — commit's flow with the amend already chosen, so tests and the review still run before it amends and pushes.
-      backlog: List and rank the forge issues assigned to you so you can pick what to work on next — ranked by soonest due date, then most recently updated.
+      backlog: List and rank the forge issues assigned to you, work already in flight first, so you can pick what to work on next — each issue is checked against the open CRs and branches carrying it, each CR for its draft state and whether you've run /anchor:review on it, and stale issues are flagged for an /anchor:issue batch.
       commit: Stage changes, run tests, review the diff and drafted commit message with the user, then commit and push once they approve.
       issue: File a new forge issue (or update an existing one) that leads with WHY the work is needed, or review edits to several issues as one batch.
       merge: Merge an approved change request once its gates are green — waiting on the pipeline if needed — then clean up the branch.
@@ -185,7 +254,7 @@ suite:
       rebase: Rebase the current branch on its base branch (the CR's target, or the branch it's stacked on), or a whole stack bottom-up, resolve conflicts, and force-push what was already pushed.
       release: Cut a release for what has landed — recommend a semver bump, draft the notes, and drive the repo's own publish path.
       resolve-feedback: Fetch an open CR's review feedback and drive each thread to resolution — fix, reply, resolve.
-      review: Review an open change request, or a branch that has no CR yet — open revdiff on the commits you haven't reviewed so you read them and leave notes while agents examine them against the qualities you've set, draft a fix for each note and finding, then show those drafts alone so you keep, change, or drop each one, then the whole change with the kept fixes in it.
+      review: Review an open change request, or a branch that has no CR yet — open revdiff on the commits you haven't reviewed so you read them and leave notes while agents examine them against the qualities you've set, draft a fix for each note and finding, then show those drafts alone so you keep, change, or drop each one.
       stack: Work with a stack of change requests, each built on the one below.
     rules:
       omit-attribution-trailers: Omit AI attribution trailers
@@ -194,7 +263,7 @@ suite:
     hooks:
       emit-rules: SessionStart — Emits the plugin's ambient rules into the agent's context.
       hooks: 'Hook wiring: SessionStart→emit-rules; PreToolUse→route-to-skill (Bash).'
-      route-to-skill: PreToolUse — Denies a raw forge mutation an anchor skill owns and names the skill, starting with a release publish.
+      route-to-skill: PreToolUse — Denies a raw forge mutation an anchor skill owns and names the skill — a release publish, and a CR create or description write.
   # <<< shipyard:describe <<<
   examples:
     - label: "/anchor:commit"

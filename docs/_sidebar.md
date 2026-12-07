@@ -1,5 +1,6 @@
 - [Home](/)
 - [Getting started](/getting-started)
+- [What's new in 2.1](/whats-new-2.1)
 - [SPEC](/spec)
 - Skills
   - [commit](/skills/commit)
@@ -33,6 +34,7 @@
   - [Running a review](/guides/running-a-review)
   - [Notes on your own changes](/guides/review-notes)
   - [When the review tool didn't grade it](/guides/review-fallback)
+  - [Asking for approval of a draft](/guides/asking-for-approval)
   - [Reading a reviewer's edits](/guides/reviewer-edits)
   - [What a review tool can show](/guides/review-palette)
   - [Batch Editing](/guides/batch-editing)

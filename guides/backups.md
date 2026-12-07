@@ -40,9 +40,12 @@ clearing out old ones is safe whenever you want.
 ## Restoration
 
 **Ask the agent to put it back**, naming the item and, when it isn't the newest,
-which backup: *"restore the CR's description from before your last write"*. No
+which backup: *"restore the issue's body from before your last edit"*. No
 skill owns a restore, so the agent works from the file. A restore publishes
 under your name like any other write, so ask to see the text before it goes out.
+A CR description is the exception: anchor's guard denies the agent a raw
+description write, so put one back yourself with the steps under
+[Manually](#manually).
 
 Restoring is itself an overwrite. **Have the agent save what's there now first**
 (`anchor`'s `scripts/forge-backup.sh --kind <cr|issue|milestone> --id <n>`), so
@@ -61,7 +64,9 @@ cd "$(git rev-parse --git-common-dir)/anchor/backups"
 ls -t cr-<n>-*                     # newest first
 ```
 
-A **CR description** saved as `.md` goes back as it is:
+A **CR description** saved as `.md` goes back as it is. Run these in your own
+shell: in a Claude Code session, anchor's guard denies a raw description write
+and points at `/anchor:prepare-review`.
 
 ```bash
 # GitHub

@@ -7,7 +7,7 @@ description: File a new forge issue (or update an existing one) that leads with 
 
 File a new issue whose job is to convey *why* the work is needed and *how* the author intends to approach it — written for a reader who has never seen this part of the system. This is the authoring counterpart to the `backlog` skill: `issue` *drafts and writes* issues (a new one, an update to a known one, or a batch of edits across several), while `backlog` *surveys what is already filed* to find the next thing to work on. An issue describes work **to be done**, so unlike `commit` and `prepare-review` there is no diff to read from: the raw material is the author's intent, gathered up front.
 
-**Don't narrate your work.** Every step below is an operating instruction, not a script to read aloud — follow the execute-quietly discipline: `${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`. For this skill, the only things worth surfacing are a question you need answered, the drafted issue with its options, and the final URL.
+**Don't narrate your work.** Every step below is an operating instruction, not a script to read aloud — follow the execute-quietly discipline: `${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`. For this skill, the only things worth surfacing are a question you need answered, the review's manifest, and the final URL.
 
 Issue = a GitHub issue or a GitLab issue. Pick the forge tool by the `origin` remote.
 
@@ -48,12 +48,14 @@ flowchart TD
         Fit -->|Several, or none obvious| Choose["Ask the author"]
     end
 
-    subgraph "Step 6: Output"
-        Fit -->|Yes| Out{Disposition?}
-        Choose --> Out
-        Out -->|Write| Forge(["Create / update issue"])
-        Out -->|Copy| CopyOnly(["Print for paste"])
-        Out -->|Edit| Revise["Revise (review tool or chat)"] --> Draft
+    subgraph "Step 6: Review and write"
+        Fit -->|Yes| Review["Open the review"]
+        Choose --> Review
+        Review -->|approved| Forge(["Create / update issue"])
+        Review -->|changes-requested| Draft
+        Review -->|didn't grade it| Ask{Unreviewed?}
+        Ask -->|Write anyway| Forge
+        Ask -->|Copy| CopyOnly(["Print for paste"])
     end
 ```
 
@@ -94,7 +96,7 @@ with this skill's items in `${CLAUDE_PLUGIN_ROOT}/templates/batch-items.md`:
   look up, such as the thread or commit that settled it.
 
 Gather intent (Step 2) once for the batch where the issues share it, and ask per
-issue only where they don't. The Step 6 disposition question doesn't apply: the
+issue only where they don't. Step 6's single-issue review doesn't apply: the
 batch review is the gate.
 
 ## Step 1: Resolve the issue
@@ -121,7 +123,7 @@ There is no diff to mine, so the author's answers *are* the issue. Ask for what'
 
 - **Why** — what problem this solves or what need it serves, and why it matters now.
 - **Consumer** — who is the primary caller or consumer of the change?
-- **Acceptance** — what does "done" look like? Concrete criteria or scenarios.
+- **Acceptance** — what does "done" look like? Concrete criteria or scenarios. These are the author's to state, and you never write them from the why and the approach alone: criteria you derived read as the author's commitment to whoever picks the issue up. Ask, even when everything else is in hand. Where the author asks you to propose some, draft them and say in the review's manifest that the criteria are your proposal.
 - **Approach** *(if the author has one in mind)* — the intended plan and any key design decisions. If they don't yet, the issue can be a problem statement without a proposed approach; don't invent one.
 
 Wait for answers before drafting. If the only open item is the WHY, ask:
@@ -188,21 +190,37 @@ Both listings are pure-remote, so a resolved target needs no checkout — retarg
 
 **On the update path, add only.** Read what the issue already carries (`gh issue view <num> --json labels,milestone` / `glab issue view <iid> --output json`) and treat it as settled: propose a label the issue is missing, and a milestone only where it has none. Replacing or removing what someone already triaged is something the user asks for.
 
-## Step 6: Output
+## Step 6: Review and write
 
-Write the drafted body to a temp file (`$(mktemp -u /tmp/issue-draft.XXXXXX).md`) — the literal `/tmp` is what a caller's `Edit(//tmp/**)` grant reaches (`${CLAUDE_PLUGIN_ROOT}/guides/temp-paths.md`).
+Write the drafted body to a temp file (`$(mktemp -u /tmp/issue-draft.XXXXXX).md`). The literal `/tmp` is what a caller's `Edit(//tmp/**)` grant reaches (`${CLAUDE_PLUGIN_ROOT}/guides/temp-paths.md`).
 
-**Present the change — in your own message.** Running a command does *not* show the user anything: a Bash tool's output goes to you, and the terminal collapses it to a `+80 lines` stub they'd have to expand. Asking them to approve off the back of that is asking them to approve blind. So whatever you present, it goes in the reply as text.
+**The review is the gate, and nothing about writing the issue is asked before it.** A chat question offering to file the issue can open as a dialog that covers the draft presented above it, so a draft shown in chat and then put to a question is a draft the user may never have read. The review puts the draft itself on screen until they answer. `${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md` has why, and the rules for the chat question this step reaches only when the review didn't grade the draft.
 
-When updating an existing issue, diff the draft against the baseline captured in Step 1 and **paste that diff** into a fenced `diff` block in your message:
+Where the user asked only for the text, to paste into the web UI themselves, nothing publishes: print the title and body in a fenced block and stop, with no review.
+
+### Open the review
+
+Which mode takes the draft follows the subject. Filing a new issue leaves `<current-path>` empty, so the body is all new and `edit` mode takes it: it opens in the user's editor, and whatever they save *is* the body. Updating an existing issue has a current body to diff against, so `diff` mode takes it, in [revdiff](https://revdiff.com), and the user comments where you fold the comments in. An editor with nowhere to open gives way to `diff`.
+
+Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` describes (probe, background launch, manifest, chat feedback while it's open, reading the verdict), opening the current body vs. the draft (when updating) or the draft alone. Pass the Step 5 labels and milestone as details, so the review shows the metadata it approves along with the body (`none` where Step 5 settled on none):
 
 ```bash
-git --no-pager diff --no-index <current-path> <draft-path>
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill issue --probe \
+  --files <current-path> <draft-path> \
+  --title '<repo>#<number>: <issue title>' \
+  --detail repo=<repo> --detail labels='<labels>' --detail milestone='<milestone title>'
 ```
 
-When creating a new issue, display the full body in a fenced code block.
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill issue --mode <REVIEW_MODE> --files \
+  <current-path> <draft-path> --name '<repo>#<number>' \
+  --title '<repo>#<number>: <issue title>' \
+  --detail repo=<repo> --detail labels='<labels>' --detail milestone='<milestone title>'
+```
 
-Either way, head the presentation with a line naming the write and linking where it lands, then the title, then the Step 5 metadata on one line. Emit them as markdown outside the fence, so the link is clickable. The first line takes the create form or the update form:
+`--name` gives the reviewed file the issue's reference in place of the draft's temp name, `<repo>` being the last segment of the project path, and `--title` heads the review with the same reference and the issue's title. A new issue has no number yet: drop `--name`, title it `<repo>: <issue title>`, and the editor names the buffer for the repo and branch.
+
+**The manifest** opens with a line naming the write and linking where it lands, then the title, then the Step 5 metadata on one line, as markdown so the link is clickable. The first line takes the create form or the update form:
 
 ```markdown
 New [`<project>` issue](<issue list url>)
@@ -212,26 +230,45 @@ Title: <drafted title>
 Labels: <labels> · Milestone: <milestone title>
 ```
 
-Say `none` on either half of the metadata line where Step 5 settled on none; it rides the one disposition question with the body rather than becoming a second gate.
-
 Where the link points:
 
-- **Create** — the target project's issue list: `TARGET_URL` where a target resolved, else the web URL of the cwd repo's `origin`, plus `/issues` on GitHub or `/-/issues` on GitLab.
-- **Update** — the issue's own URL, which the forge reports as `url` (GitHub) / `web_url` (GitLab).
+- **Create:** the target project's issue list: `TARGET_URL` where a target resolved, else the web URL of the cwd repo's `origin`, plus `/issues` on GitHub or `/-/issues` on GitLab.
+- **Update:** the issue's own URL, which the forge reports as `url` (GitHub) / `web_url` (GitLab).
 
-Then ask the user how to proceed with the `AskUserQuestion` tool. Use header `Disposition` and these options (default first):
+Then the table: the tool from the probe, the sections the draft holds, and, where the author asked you to propose the acceptance criteria (Step 2), that they are your proposal. The metadata rides this one review rather than becoming a second gate. After the table, the next thing you say is the verdict.
 
-- **Yes (write)** — create the issue (or push the updated body). The body comes from `<draft-path>`. On a 401/403 or similar auth failure, surface it and ask the user to refresh credentials — don't silently fall back to copy-only (per the fail-fast-on-auth rule).
-- **No (copy only)** — print the title and body for the user to paste into the web UI themselves.
-- **Edit** — adjust something, then re-present.
+What each verdict leads to here: `approved` files the issue from `<draft-path>` (**Write it**, below), which an approved review leaves holding the approved body, the reviewer's edit included; `changes-requested` folds the comments in and re-opens the review on the revised draft; `rejected` files nothing and stops, with no fallback; `no-verdict` with `raw.exitCode` `undecided` asks Accept, Reject, or Reopen and acts on the answer (`${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`); `sandboxed` runs the identical launch again outside the agent's sandbox, with no error banner; `incomplete`, any other `no-verdict`, a missing verdict line, and a probe reporting `REVIEW_AVAILABLE=0` file nothing and go to the next section.
 
-### Yes (write)
+### When the review didn't grade it
+
+Walk the ladder in `${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md` with the drafted body as the artifact; the document rungs apply. In the chat rung, the update path presents the diff against `<current-path>` (`git --no-pager diff --no-index <current-path> <draft-path>`, pasted into a fenced `diff` block) and the create path the full body, each under the manifest's link, title, and metadata lines.
+
+Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`), following `${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md`: the question alone in its message, after the draft is on screen, and the draft (the link line, title, metadata line, and body or diff) as the `preview` of the option that writes it. This skill's options:
+
+- **Retry the review:** first, when the user can fix the cause.
+- **Copy only:** print the title and body for the user to paste into the web UI themselves.
+- **⚠️ Create the `<project>` issue without a review** (on an update, **⚠️ Update `<project>` #<number> without a review**): never first.
+- **Stop:** first, when a retry can't reach a review. Nothing is written.
+
+An answer typed in place of these is the change the user wants: revise and open the review again.
+
+### Write it
+
+Reached on an `approved` review, or on the ⚠️ choice above. On a 401/403 or similar auth failure, surface it and ask the user to refresh credentials. Don't silently fall back to copy-only (per the fail-fast-on-auth rule).
 
 `anchor` assigns new issues to you, and applies the labels and milestone from Step 5 in the same write. The canonical invocations — including the `glab api`-then-`glab issue update` two-step GitLab needs for a file-sourced body, and the update-from-file forms — live in the bundled forge cookbook (`${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`), sections "Issue create", "Issue description update from a file", and "Labels and milestones".
 
 When a target resolved (see **Target repo**), retarget these off the cwd repo: add `-R <TARGET_PROJECT>` to the `gh issue` calls; on GitLab substitute the URL-encoded `TARGET_PROJECT` for `:fullpath` and add `--hostname <TARGET_HOST>` on the `glab api` calls, and `-R <TARGET_URL>` on `glab issue update`.
 
 Repeat `--label` per label; drop a metadata flag entirely where Step 5 settled on none.
+
+**Local images go up with the write.** When the draft embeds a screenshot by local path, run this first, on the draft about to be written:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/host-images.sh" <draft-path> [--repo <path>]
+```
+
+On GitLab it uploads each image and rewrites its reference to the hosted url, so the calls below need nothing more. On GitHub it prints one `ATTACH=<path>` per image: add `--attach <path>` for each to the `gh issue create` / `gh issue edit` below, and `gh` uploads them and points the references at them. `IMAGES=0` means there's nothing to add. On `IMAGE_ERROR=`, surface it and stop; nothing was uploaded or written.
 
 **On an update, back up the issue first.** Run `scripts/forge-backup.sh --kind issue --id <num> --expect-url <url>`, the url being the issue you linked when presenting the draft, as the cookbook's "Back up before an overwrite" describes, with the same retargeting. Write on `BACKUP_SAVED=1`; on a `BACKUP_ERROR=` line, surface it and stop.
 
@@ -269,29 +306,3 @@ On a create only. Adding to an issue that already existed announces nothing: the
 artifact a subscriber records already exists, and what this run changed is in your
 report. The publisher exits 0 on every path, so this can never turn an issue that
 landed into a tool call that failed.
-
-### Edit
-
-The review is the preferred edit surface but **optional** — it runs when a review tool is available. Which one follows the subject: filing a new issue leaves `<current-path>` empty, so the body is all new and `edit` mode takes it — it opens in the user's editor and whatever they save *is* the body. Updating an existing issue has a current body to diff against, so `diff` mode takes it, in [revdiff](https://revdiff.com), and the user comments where you fold the comments in. A configured tool, or an editor with nowhere to open, overrides that.
-
-Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` describes — probe, background launch, manifest, chat feedback while it's open, reading the verdict — opening the current body vs. the draft (when updating) or the draft alone:
-
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill issue --probe \
-  --files <current-path> <draft-path> \
-  --title '<repo>#<number>: <issue title>' \
-  --detail repo=<repo>
-```
-
-```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill issue --mode <REVIEW_MODE> --files \
-  <current-path> <draft-path> --name '<repo>#<number>' \
-  --title '<repo>#<number>: <issue title>' \
-  --detail repo=<repo>
-```
-
-`--name` gives the reviewed file the issue's reference in place of the draft's temp name, `<repo>` being the last segment of the project path, and `--title` heads the review with the same reference and the issue's title. A new issue has no number yet: drop `--name`, title it `<repo>: <issue title>`, and the editor names the buffer for the repo and branch.
-
-**The manifest** names the repo, the issue (its number and title when updating one), the tool from the probe, and the sections the draft holds. After the table, the next thing you say is the verdict.
-
-What each verdict leads to here: `approved` files the issue from `<draft-path>`, which an approved review leaves holding the approved body, the reviewer's edit included; `changes-requested` folds the comments in and re-presents; `rejected` files nothing and stops, with no fallback; `no-verdict` with `raw.exitCode` `undecided` asks Accept, Reject, or Reopen and acts on the answer (`${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`); `incomplete`, any other `no-verdict`, and a missing verdict line file nothing and take the ladder in `${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md` with the drafted body as the artifact.

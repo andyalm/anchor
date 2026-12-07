@@ -299,9 +299,9 @@ Draft the description following the section template in `${CLAUDE_PLUGIN_ROOT}/t
 
 **Use these heading names verbatim** — Context / Review guide / Approach & trade-offs / Testing / Validation are canonical, not paraphrasable; reviewers scan for them. Omit a section that doesn't apply; never rename one. (The template spells out why.)
 
-**Ordering dependency (when Step 2 captured one).** Near the top of Context, add a bare, autolinking reference — `Depends on !<iid>` (GitLab) / `Depends on #<num>` (GitHub) — and a line that it must merge first. On GitHub, and on any GitLab fall-back (see Step 4), this prose is the *only* ordering signal, so say plainly that the forge won't enforce it.
+**Ordering dependency (when Step 2 captured one).** Near the top of Context, add a bare, autolinking reference — `Depends on !<iid>` (GitLab) / `Depends on #<num>` (GitHub) — and nothing more. "Depends on" already says which merges first, and whether the forge enforces that order is a fact about the tooling, not about the change, so the description doesn't narrate it on either forge. A predecessor in another project needs its full reference, `<group>/<project>!<iid>` (or `<owner>/<repo>#<num>`), or its URL: a bare `!<iid>` links to that number in *this* project.
 
-**Deep-link construction (Review guide).** Always deep-link to the actual line, not just the file — reviewers should be one click away from the change. **Write a placeholder, not a URL:** `` [`<path>`](anchor:<path>#<token>) ``, where the token is a distinctive literal substring of the line you're pointing at (an identifier, a flag, a heading's text). Use the angle-bracket form — `` [`<path>`](<anchor:<path>#<token>>) `` — when the token carries spaces or parentheses, and drop the `#<token>` for a file-level link. Step 4 resolves each token to its line and writes the forge URL in.
+**Deep-link construction (Review guide).** Always deep-link to the actual line, not just the file — reviewers should be one click away from the change. **Write a placeholder, not a URL:** `` [`<path>`](anchor:<path>#<token>) ``, where the token is a distinctive literal substring of the line you're pointing at (an identifier, a flag, a heading's text). Use the angle-bracket form — `` [`<path>`](<anchor:<path>#<token>>) `` — when the token carries spaces, parentheses, or a generic's `<` and `>` (`Task<int> Run`), and drop the `#<token>` for a file-level link. Step 4 resolves each token to its line and writes the forge URL in.
 
 **Never write a line number, and never build an anchor.** A hand-read number still resolves — the forge scrolls to *a* line, just not the one your bullet describes — and nothing about the rendered link reveals it. The full form, and what to do when a token comes back ambiguous, is in `${CLAUDE_PLUGIN_ROOT}/guides/cr-formatting.md`.
 
@@ -396,6 +396,7 @@ What each verdict leads to here:
 - **`changes-requested`** — fold in the comments and re-open on the revised draft, with the previous draft as the left-hand side rather than `CURRENT_DESC_PATH`: the description the forge holds is the comparison the first pass already answered.
 - **`rejected`** — nothing is written to the CR, and nothing falls back; say so and stop.
 - **`no-verdict`** with `raw.exitCode` `undecided` — ask Accept, Reject, or Reopen, and act on the answer as that verdict (`${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`).
+- **`no-verdict`** with `raw.exitCode` `sandboxed` — the agent's sandbox kept the pane from opening: run the identical launch again outside the sandbox, with no error banner (`${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md`).
 - **`incomplete`**, any other **`no-verdict`**, or no verdict line at all — nothing is written to the CR; take the fallback below.
 
 ### When the review didn't grade it (or there's no CR yet)
@@ -404,7 +405,7 @@ Three cases land here: no tool is installed, a review that came back without a u
 
 Walk the ladder in `${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md` with `DESC_DRAFT_PATH` as the artifact. This skill's artifact is a drafted document, so the changeset walk doesn't apply; the document rungs do.
 
-Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`), with this skill's options:
+Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`) as `${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md` sets out: alone in its message, after the draft is on screen, with the description as the `preview` of the option that writes it. This skill's options:
 
 - **Retry the review** — first, when the user can fix the cause.
 - **Copy only** — leave it for the user to paste into the web UI themselves. The only option on the `skip-deep-links` path, where no CR will exist to write to.
@@ -428,6 +429,36 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review.sh" --open --onto <BASE_BRANC
 
 It emits `CR_URL`, `CR_IID`, `CR_DRAFT`, `CR_CREATED=1`, `BASE_BRANCH`, and `DELETE_BRANCH_ON_MERGE` — act on that last one per "Branch deletion on merge". A `CR_CREATE_ERROR=` line is an auth or forge failure: surface it and stop, with the approved draft still in hand. On `CR_PREEXISTING=1` there is nothing to open; carry that CR's URL forward.
 
+**Then, on GitLab with a predecessor, set the ordering link.** The invocation and the degrade ladder are in the cookbook's "Linking an ordering dependency between CRs":
+
+```bash
+glab api -X POST "projects/:fullpath/merge_requests/<CR_IID>/blocks" -F blocking_merge_request_iid=<predecessor-iid> [-F blocking_project_id=<id>]
+```
+
+Add `blocking_project_id` when the predecessor is in another project. **Detect by attempt, don't pre-probe:** `201` linked · `409` already linked (fine) · `404` the instance predates the API (< 17.5) · `403` not Premium/Ultimate or no permission.
+
+- **`201` / `409`:** GitLab now blocks the merge until the predecessor merges.
+- **`404` / `403`:** the `Depends on` line is the only ordering signal. Tell the user, not the description, that the order isn't enforced, and that they can set it in the UI if the instance supports it.
+
+Either way the description stands as approved.
+
+**Then, on GitHub with a predecessor, link the stack.** A PR that targets the PR below it is ordered for git but isn't one of GitHub's stacks: the stack view and the stack number on each PR appear only once the PRs are linked. The branch being stacked (`STACK_CR_IID`, from `/anchor:stack`'s new branch, an `--onto`, or the Base question) is the author's stack intention, so link it now rather than leaving a step for the web UI. Only on a CR this run opened (`CR_CREATED=1`); a pre-existing one was linked or not by whoever opened it, and `/anchor:stack` reports which:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack.sh" link [--repo <path>]
+```
+
+| Result | Then |
+| --- | --- |
+| `LINK=done` | carry `NATIVE_STACK_NUMBER` into the closing report (`stack #<n>`) |
+| `LINK=unchanged` | nothing to add: the PRs below were linked and GitHub took this one in |
+| exit 66, `CONFIRM_OTHERS=<pr>:<author>,…` | someone else opened a PR in the stack, and linking puts it in a stack its reviewers see. Ask (header `Link`): **Link** (re-run with `--allow-others`) or **Leave unlinked** |
+| `STACK_ERROR` naming the gh-stack extension | name `gh extension install github/gh-stack`, then `/anchor:stack link` |
+| `STACK_ERROR` naming a host with no stacks | say nothing: the chained targets are all this host has |
+| any other `STACK_ERROR` | say it in one line, and name `/anchor:stack`, which shows the stack and what to fix |
+
+The PR is open whatever the link does, so none of these stops the flow. On GitLab there is nothing to link: the chained targets are the stack.
+
 **2. Expand the deep links against the URL.** The placeholders can only become URLs once the CR has one:
 
 ```bash
@@ -439,7 +470,7 @@ It rewrites the draft in place and reports `EXPANDED=<n>`. All-or-nothing: an un
 
 **3. Write the expanded body to the CR.** The `--open` above already landed the approved text, so this is the same write in both cases: it replaces that body with the expanded one, or updates a pre-existing CR.
 
-**Screenshots referenced by local path (GitLab) upload first.** `glab api --method POST projects/<id>/uploads --form "file=@local.png"` returns a `markdown` field pointing at a hosted URL — swap each local reference for its upload result in `DESC_DRAFT_PATH` before the write below, so the description lands with working images on the first try. See the forge cookbook's binary-upload recipe; the `-F`/`--form` distinction there is the part that bites.
+**Screenshots ride along with the write, on both forges.** Leave each one in the draft by its local path (`![After](./after.png)`, or `![After](<./Screen Shot.png>)` for a name with spaces). `--open` and `--write` upload every local image the body embeds and point the reference at the hosted copy: `gh --attach` on GitHub, the uploads API on GitLab. The draft keeps its local paths. Never tell the user to drag images into the browser. A `CR_CREATE_ERROR=nothing was opened: …` or `CR_WRITE_ERROR=nothing was written: …` that names an image (a path that names no file or no image, a `gh` older than 2.99.0, a failed GitLab upload) means nothing was written: fix the path, or name the `gh` upgrade, and run the step again. On GitHub the upload runs inside the `gh` write, so a `gh pr create failed` or `the description write failed` error can follow a PR that was opened or updated with the images that did upload: re-run `--write`, which retries them, since `--open` refuses a branch that already has a CR.
 
 Then write it:
 
@@ -448,7 +479,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review.sh" --write --body-file <DESC
   --status-section <CR_REVIEW_STATUS_PATH> --cr <CR_IID> [--repo <path>]
 ```
 
-The script puts the Review status section back on a copy of the draft, joined with whatever the CR holds now, and writes that copy, so `DESC_DRAFT_PATH` stays the text the author approved. Don't splice the section into the draft or write the description with `gh pr edit` / `glab api` yourself: the section is anchor's record, written without a prompt (CONFIRM-17), and this one call is what an allow rule names. It emits `CR_WRITTEN=1` and `STATUS_CARRIED=<0|1>`, and saves the description it replaced without reporting where (FORGE-13). A `CR_WRITE_ERROR=` line is either a refusal or a failure; surface it and stop. A refusal names a CR whose source branch isn't this checkout's, so its number didn't come from this branch's CR. A failure is an auth or forge error, surfaced the same way as `CR_CREATE_ERROR`.
+The script puts the Review status section back on a copy of the draft, joined with whatever the CR holds now, and writes that copy, so `DESC_DRAFT_PATH` stays the text the author approved. Don't splice the section into the draft or write the description with `gh pr edit` / `glab api` yourself: the section is anchor's record, written without a prompt (CONFIRM-17), and this one call is what an allow rule names. It emits `CR_WRITTEN=1` and `STATUS_CARRIED=<0|1>`, and saves the description it replaced without reporting where (FORGE-13). A `CR_WRITE_ERROR=` line is either a refusal or a failure; surface it and stop. A refusal names a CR whose source branch isn't this checkout's, so its number didn't come from this branch's CR, or a deep-link placeholder still in the body, which `--expand` didn't finish: fix what it names, re-run the expansion, and write again. A failure is an auth or forge error, surfaced the same way as `CR_CREATE_ERROR`.
 
 Report the write as one line once **Label it and set the milestone** below has run — the CR URL, that the description landed, and what the metadata came out as. **No CR to write to** (`skip-deep-links`, or the user picked copy-only): print the body for them to paste into the web UI themselves.
 
@@ -489,21 +520,15 @@ Retarget the listing and these calls per "Operating against a non-cwd repo" (`-R
 Run this once the description has landed, as `${CLAUDE_PLUGIN_ROOT}/guides/watching-a-pipeline.md` describes, with `--repo <path>` when operating against a non-cwd repo:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/pipeline-after-push.sh" --skill prepare-review
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pipeline-after-push.sh" --skill prepare-review --probe   # foreground
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pipeline-after-push.sh" --skill prepare-review           # background, on PIPELINE_WATCH=launch
 ```
 
 Call it whether or not this flow pushed. It gates on the runs already reported, so a CR opened on the commit `/anchor:commit` just pushed and reported comes back `PIPELINE_WATCH=skipped`, `already-reported`, and nobody is told twice about one pipeline. Two cases still report: a force-pushed rebase is a *new* commit, and where CI is gated on the CR (`on: pull_request`), the pipeline that opening it starts is one nobody has seen — the push-time watch found nothing to report.
 
-### Set the ordering dependency (when Step 2 captured one)
+### The ordering dependency (when Step 2 captured one)
 
-If this CR must land after a predecessor CR, record the ordering on the forge once the description is written — not just in the prose line from Step 3. The full invocation and the degrade ladder live in the cookbook's "Linking an ordering dependency between CRs"; in short:
-
-- **GitLab** — set the enforced dependency: `glab api -X POST "projects/:fullpath/merge_requests/<CR_IID>/blocks" -F blocking_merge_request_iid=<predecessor-iid>` (add `-F blocking_project_id=<id>` when the predecessor is in another project). **Detect by attempt, don't pre-probe:** `201` linked · `409` already linked (fine) · `404` the instance predates the API (< 17.5) · `403` not Premium/Ultimate or no permission. On `404`/`403`, fall back to prose — confirm the Step 3 `Depends on !<iid>` line is present and tell the user the ordering isn't enforced (they can set it in the UI if the instance supports it).
-- **GitHub** — no native cross-PR dependency exists; the Step 3 `Depends on #<num>` line is the only signal. State that GitHub won't block the merge on it.
-
-No predecessor captured (a single CR, or an independent one) → skip this entirely.
-
-> **On GitHub, one web-UI step remains:** `gh` exposes no equivalent upload endpoint, so screenshots embedded in the description must be dragged into the forge editor. After **Yes (write)** lands the body, open the CR in the browser, drop each PNG, and re-save — GitHub rewrites the local paths to hosted URLs. **On GitLab this step doesn't exist** — the "Write it" step above already uploaded each screenshot through `glab api --form` and wrote the description with hosted URLs, so there's nothing left to drag in.
+On GitLab it is set in "Open the CR and write it", once the CR exists. On GitHub the ordering link is the stack, linked in that same step; beyond it, the Step 3 `Depends on #<num>` line is the only signal, so tell the user in the closing report that GitHub won't enforce the order. No predecessor captured (a single CR, or an independent one) → skip this entirely.
 
 ### Announce what this run did
 
