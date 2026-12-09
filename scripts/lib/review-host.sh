@@ -218,6 +218,39 @@ anchor_host_launch_script() {
   printf 'printf %%s "$rc" > "$1.tmp" && mv -f "$1.tmp" "$1"\n'
 }
 
+# The escape hatch for a host anchor does not ship, and the seam the tests
+# drive: `ANCHOR_HOST_RUNNER` names a program that takes one `sh` command string,
+# runs it in a terminal the user can see, and waits for it.
+#
+# The string it gets is not the tool's command but the launch script the shipped
+# hosts run, so everything a pane does around the command — the caller's
+# context, the after-command (the verdict prompt, DIFF-49 and DIFF-51), the
+# status written to a sentinel — happens whatever the runner does. A runner has
+# one argument to handle and nothing it can leave out; the command's status
+# comes back through the sentinel, not through the runner's own.
+#
+# A runner that exits nonzero having never run the script could not put the
+# review on screen, and says so the way a host whose pane would not open does.
+anchor_host_runner_run() {
+  local cmd="$1" sentinel launch rc=0
+  sentinel=$(mktemp "${TMPDIR:-/tmp}/anchor-host-rc.XXXXXX")
+  launch=$(mktemp "${TMPDIR:-/tmp}/anchor-host-launch.XXXXXX")
+  anchor_host_launch_script "$cmd" > "$launch"
+  chmod +x "$launch"
+
+  "$ANCHOR_HOST_RUNNER" "sh $(anchor_host_sq "$launch") $(anchor_host_sq "$sentinel")" || rc=$?
+
+  if [[ ! -s "$sentinel" && "$rc" -ne 0 ]]; then
+    echo "review-diff.sh: ANCHOR_HOST_RUNNER ($ANCHOR_HOST_RUNNER) exited $rc without running the review" >&2
+    anchor_host_classify_open_failure "exit $rc"
+    rc="$anchor_host_rc_no_pane"
+  else
+    rc=$(anchor_host_read_rc "$sentinel") || rc=$?
+  fi
+  rm -f "$sentinel" "$launch"
+  return "$rc"
+}
+
 # Run the `sh` command string $1 in the best host for a $2-mode review of an
 # editor $3, and return the command's own status. $4 is an after-command for
 # the launch script to run in the same pane (see `anchor_host_launch_script`).
@@ -226,11 +259,8 @@ anchor_host_run() {
   anchor_host_open_failure=""
   anchor_host_after="${4:-}"
 
-  # The seam the tests drive, and the escape hatch for a host anchor does not
-  # ship: a program taking the command string and the after-command, and
-  # returning the command's status.
   if [[ -n "${ANCHOR_HOST_RUNNER:-}" ]]; then
-    "$ANCHOR_HOST_RUNNER" "$cmd" "$anchor_host_after" || rc=$?
+    anchor_host_runner_run "$cmd" || rc=$?
     return "$rc"
   fi
 

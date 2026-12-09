@@ -6,6 +6,10 @@
 
 - **Support for zellij.** From a session inside [zellij](https://zellij.dev) 0.44 or later, anything `anchor` opens in a terminal, a revdiff review or the editor for a draft, opens in a floating pane on the tab that session is in and closes when you quit the tool. Before, zellij matched none of the hosts, so a review fell back to chat unless you wrote an `ANCHOR_HOST_RUNNER` script of your own. It also works from WSL when zellij itself runs on Windows, as long as `WSLENV` names `ZELLIJ`, `ZELLIJ_SESSION_NAME`, and `ZELLIJ_PANE_ID`. An `ANCHOR_HOST_RUNNER` you already set still wins.
 
+### Fixed
+
+- **An `ANCHOR_HOST_RUNNER` script asks for a verdict like the built-in hosts do.** If you quit a revdiff review without choosing, the built-in hosts ask whether to approve or reject before the pane closes. A runner written to the documented contract never asked, so the review came back with no verdict. The same happened to the confirmation a batch review shows when it closes. anchor passed the question as a second argument that the docs never mentioned. Now the runner still gets one argument, and that command string includes the question, so a runner that runs the string it's given shows the question. If your runner also ran a second argument, remove that step, since there is no second argument now. anchor now reads the review's result itself instead of using the runner's exit status. A runner that exits nonzero without running anything is reported as a terminal that couldn't open.
+
 ## 2.2.0
 
 ### Added

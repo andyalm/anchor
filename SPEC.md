@@ -1695,11 +1695,19 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   a host addressing the caller's own terminal is a rung the fallback ladder
   reasons about for nothing.
 - **[DIFF-25b]** The system shall take a host the user names, a program that
-  runs a command string in a terminal of the user's choosing and returns its
-  status, in place of the shipped set, and shall link to where the hosts and
+  runs a command string in a terminal of the user's choosing and waits for it,
+  in place of the shipped set, and shall link to where the hosts and
   that option are documented wherever it reports that no host can open. The shipped set covers the terminals the
   system can script, and a terminal outside it otherwise leaves a review that
-  needs one with no way to open at all.
+  needs one with no way to open at all. The command string shall be the only
+  argument and shall carry everything a shipped host runs in its pane, the
+  question asked after the tool closes (DIFF-49, DIFF-51) among it, with the
+  review's status read back from what the string itself records rather than
+  from the program's: a contract with a second part to honor is one a host
+  written to the documentation can break without anything failing, and the
+  review it opens then comes back `no-verdict` where a shipped host's would have
+  asked. A program that exits nonzero having run nothing reports that no host
+  could open.
 - **[DIFF-25c]** Where the host addresses a session the user can move off, the
   system shall open the review on that session without selecting it, and shall
   mark the session as waiting on the reviewer where the terminal shows the user

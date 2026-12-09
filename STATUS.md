@@ -49,6 +49,22 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 
 ## Audit history
 
+### 2026-12-08 — A user's host runner gets the launch script (DIFF-25b amended)
+
+STATUS.md updated: no new IDs; DIFF-25b stays Covered. `ANCHOR_HOST_RUNNER` was
+handed the tool's bare command and, as a second argument the guide never
+mentioned, the after-command that asks for a verdict in the pane (DIFF-49,
+DIFF-51). A runner written to the guide ran the first and dropped the second, so
+a review closed without a choice came back `no-verdict` where a shipped host
+would have asked. The runner now gets one `sh` command string that runs the same
+launch script the shipped hosts run, after-command and sentinel included, and the
+status is read from the sentinel (`anchor_host_runner_run`); a runner that exits
+nonzero having run nothing reports no-pane. The suites' stub runners now run that
+script as a pane would, with stub tools doing what the stub runners used to.
+`scripts/lib/review-host.sh`, `guides/configuring.md`,
+`tests/{review-host,review-diff,review-edit,review-reply,pathspec-punctuation}.test.sh`.
+Only the changed ID was read against the code in this refresh.
+
 ### 2026-12-05 — A zellij host (DIFF-25, DIFF-25a, DIFF-25c)
 
 STATUS.md updated: no new IDs; DIFF-25 and DIFF-25a evidence names the zellij
