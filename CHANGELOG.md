@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`/anchor:release` pulls before saying there's nothing to release.** In a clone that hadn't pulled since a CR merged on the forge, `/anchor:release` counted the commits since the last release from the local branch, found none, and reported the last release as current. It now fetches the remote first. When your default branch is behind and has no local changes, it fast-forwards and reads the range again. When the pull wouldn't be a clean fast-forward, it tells you how far behind you are and asks. If the remote can't be reached, it says so instead of reporting nothing to release.
+
 ## 2.2.1
 
 ### Added

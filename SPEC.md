@@ -1157,6 +1157,10 @@ established before anything is proposed or written.
   publish step.
 - **[RELEASE-06]** If no commits have landed since the last release, then the system
   shall report the last release as current and stop.
+- **[RELEASE-06a]** The system shall fetch the upstream before reading the
+  shipping range, and where the local default branch is behind it, shall
+  fast-forward a clean checkout and re-read the range — or, where the pull isn't
+  a clean fast-forward, ask — before reporting that nothing has landed.
 - **[RELEASE-07]** The system shall anchor the shipping range on the latest version
   tag, falling back to the most recent commit that changed the version, then to
   the root commit.
