@@ -34,7 +34,10 @@ flowchart TD
     Start(["/release"]) --> Recon["Resolve repo + run release-recon.sh"]
 
     subgraph "Step 1: Model"
-        Recon --> Model{RELEASE_MODEL}
+        Recon --> Behind{Behind the remote?}
+    Behind -->|Yes, clean| Pull["Fast-forward, re-run recon"]
+    Pull --> Model
+    Behind -->|No| Model{RELEASE_MODEL}
         Model -->|no-version-artifact| Report0["Report the range, stop"]
         Model -->|other| Range{Commits in range?}
         Range -->|None| Report0
@@ -140,14 +143,35 @@ that file for the publish path before doing anything else, and:
 This is a targeted read of a named file for one fact, not a general instruction
 to reason from the whole document.
 
+### Catch up with the remote first
+
+The recon fetched the upstream before reading the range, because a CR merged on
+the forge lands on the remote, not in this clone. Every fact about the range
+below is local, so settle this before reading any of them — a clone that hasn't
+pulled reads `RELEASE_COMMITS=0` and would report nothing to release while the
+work sits one pull away.
+
+- **`RELEASE_BEHIND` > 0 with `RELEASE_ON_DEFAULT=1`, `RELEASE_DIRTY=0`, and
+  `RELEASE_UNPUSHED=0`** — fast-forward (`git pull --ff-only`) and run the recon
+  again; carry on from its block, not this one. Do it; don't offer it — a
+  fast-forward of a clean default branch loses nothing.
+- **`RELEASE_BEHIND` > 0 otherwise** — the pull isn't clean: uncommitted changes,
+  local commits the remote hasn't seen (the branches have diverged), or a
+  checkout off the default branch. Say how far behind it is and ask how to
+  proceed rather than releasing a stale range.
+- **`RELEASE_FETCH=failed`** — the remote couldn't be reached, so `RELEASE_BEHIND`
+  is only as fresh as the last fetch. Say so in one line before trusting a
+  `RELEASE_COMMITS=0`.
+
 Two states end the run here, and both are correct outcomes rather than failures:
 
 - **`no-version-artifact`** — no manifest, so there is no version to recommend and
   nothing to publish. The merge already was the release. Say so, summarize what
   `RELEASE_RANGE` contains, and stop. Where the merge triggers a deploy, add its
   state via `/anchor:pipeline` rather than inventing a publish step.
-- **`RELEASE_COMMITS=0`** — nothing has landed since `RELEASE_LAST_REF`. Report
-  that the last release is current and stop; don't manufacture a version.
+- **`RELEASE_COMMITS=0` with `RELEASE_BEHIND=0`** — nothing has landed since
+  `RELEASE_LAST_REF`, here or on the remote. Report that the last release is
+  current and stop; don't manufacture a version.
 
 Two states need surfacing before going further:
 

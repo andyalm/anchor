@@ -100,6 +100,45 @@ launch="$work/launch-unset.sh"
 if grep -q 'VISUAL' "$launch"; then fail "an unset VISUAL was exported anyway"; fi
 ok "an unset variable is not exported"
 
+# --- ANCHOR_HOST_RUNNER gets one argument, and it is the launch script, not the
+# bare command: a runner written to the documented contract runs the
+# after-command (the pane's verdict prompt, DIFF-49) without knowing it exists.
+# The command's status comes back through the sentinel, so a runner that
+# reports its own status instead doesn't change it.
+cat > "$work/one-arg-runner.sh" <<'EOF'
+#!/bin/sh
+[ "$#" -eq 1 ] || { echo "runner got $# arguments" > "$(dirname "$0")/runner-argc"; exit 1; }
+sh -c "$1"
+exit 0
+EOF
+chmod +x "$work/one-arg-runner.sh"
+cat > "$work/runner-after.sh" <<'EOF'
+printf '%s\n' "$1" >> "$(dirname "$0")/runner-after.log"
+exit 1
+EOF
+rc=0
+(
+  cd "$target"
+  ANCHOR_HOST_RUNNER="$work/one-arg-runner.sh" \
+    anchor_host_run '( exit 10 )' diff '' "sh $(anchor_host_sq "$work/runner-after.sh")"
+) || rc=$?
+[ ! -e "$work/runner-argc" ] || fail "$(cat "$work/runner-argc")"
+[ "$(cat "$work/runner-after.log" 2>/dev/null)" = 10 ] || fail "a one-argument runner should reach the after-command, given the status"
+[ "$rc" = 10 ] || fail "the command's status should come back through the sentinel, got $rc"
+ok "ANCHOR_HOST_RUNNER: a one-argument runner runs the after-command, and the command's status comes back"
+
+# --- a runner that exits nonzero without running the script never put the
+# review on screen, and says so the way a host whose pane would not open does,
+# rather than passing its own status off as the tool's.
+printf '#!/bin/sh\nexit 3\n' > "$work/failing-runner.sh"
+chmod +x "$work/failing-runner.sh"
+out=$(
+  rc=0; ANCHOR_HOST_RUNNER="$work/failing-runner.sh" anchor_host_run 'true' diff 2>/dev/null || rc=$?
+  printf '%s %s' "$rc" "$anchor_host_open_failure"
+)
+[ "$out" = "$anchor_host_rc_no_pane no-pane" ] || fail "a runner that never ran the review should read as no-pane, got: $out"
+ok "ANCHOR_HOST_RUNNER: a runner that fails before running the review reports no-pane"
+
 # --- the dispatcher reaches the selected host's own runner. Driven through
 # `gui`, the one host that needs no terminal to put up: it is what a blocking
 # editor selects, and its runner evaluates the command string directly, so a

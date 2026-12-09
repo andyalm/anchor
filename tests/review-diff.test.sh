@@ -30,30 +30,56 @@ mkdir -p "$TMPDIR"
 bin="$work/bin"
 mkdir -p "$bin"
 
-# --- stub split runner: the adapter builds revdiff's command string and hands
-# it to scripts/lib/review-host.sh, which opens it in a pane. This stub stands in
-# via ANCHOR_HOST_RUNNER, so the suite drives the real command string rather
-# than a launcher's argv: it unpacks the string back into an argv, records it to
-# $REVDIFF_ARGS_FILE and the variables it sets to $REVDIFF_ENV_FILE, copies the seeded header (--description-file, which the
+# --- stub host and stub revdiff: the adapter builds revdiff's command string
+# and hands it to scripts/lib/review-host.sh, which wraps it in the launch
+# script a pane runs and passes that to ANCHOR_HOST_RUNNER as one `sh` command
+# string, as it would a user's runner. The stub runner runs it the way a pane
+# does, so the suite drives the real launch script, after-command and all.
+#
+# The stub runner feeds the after-command (DIFF-49) $REVDIFF_STUB_KEYS as typed
+# keys, or no input at all when it is unset, which the pane reads as a
+# dismissal. It copies the launch script to $REVDIFF_LAUNCH_FILE.
+cat > "$bin/stub-host-runner.sh" <<'EOF'
+#!/usr/bin/env bash
+eval "set -- $1"
+[ -n "${REVDIFF_LAUNCH_FILE:-}" ] && cp "$2" "$REVDIFF_LAUNCH_FILE"
+if [ -n "${REVDIFF_STUB_KEYS+x}" ]; then
+  printf '%s' "$REVDIFF_STUB_KEYS" | TERM=xterm "$@" >/dev/null 2>&1
+else
+  TERM=xterm "$@" </dev/null >/dev/null 2>&1
+fi
+EOF
+chmod +x "$bin/stub-host-runner.sh"
+export ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh"
+
+# The stub revdiff is what the launch script runs. It records its argv to
+# $REVDIFF_ARGS_FILE and the REVDIFF_* variables the command sets to
+# $REVDIFF_ENV_FILE, copies the seeded header (--description-file, which the
 # adapter deletes on return) to $REVDIFF_DESC_CAPTURE, writes
 # $REVDIFF_STUB_OUTPUT to the --output file the adapter named, and exits
 # $REVDIFF_STUB_RC. It also adds a note on the line of (context).md's Review
 # box that REVDIFF_STUB_CHOOSE names (accept, reject, both, hide, or empty for
 # none; accept when unset), as a reviewer choosing does, exiting 10 for it.
 # With $REVDIFF_STUB_EDIT, it writes that text over each file it shows but the
-# context file, as `e` in revdiff does. With $REVDIFF_STUB_KEYS set, it runs the
-# after-command the launch would run in the pane (DIFF-49), typing those keys,
-# and records the after-command to $REVDIFF_AFTER_FILE.
-cat > "$bin/stub-host-runner.sh" <<'EOF'
+# context file, as `e` in revdiff does. Its other direct call is --dump-keys,
+# answered with a remapped next-change key.
+cat > "$bin/revdiff" <<'EOF'
 #!/usr/bin/env bash
-after=${2:-}
-[ -n "${REVDIFF_AFTER_FILE:-}" ] && printf '%s\n' "$after" > "$REVDIFF_AFTER_FILE"
-cmd=${1% 2>*}
-eval "set -- $cmd"
-env=()
-while [[ "$1" == REVDIFF_*=* ]]; do env+=("$1"); shift; done
-[ -n "${REVDIFF_ENV_FILE:-}" ] && printf '%s\n' "${env[@]}" > "$REVDIFF_ENV_FILE"
-shift   # the revdiff binary itself
+case "${1:-}" in
+  --version) echo "version: ${REVDIFF_STUB_VERSION:-v1.14.0}"; exit 0 ;;
+  --dump-theme) printf '%s\n' 'color-accent = #bd93f9' 'color-diff-bg = #282a36'; exit 0 ;;
+  --dump-keys)
+    [ -n "${REVDIFF_STUB_NO_KEYS:-}" ] \
+      || printf '%s\n' '# File/Hunk' 'map n next_item' 'map > next_hunk' 'map [ prev_hunk' \
+           '# Annotations' 'map a confirm' 'map enter confirm' 'map A annotate_file' \
+           '# Quit' 'map q quit' 'map Q discard_quit'
+    exit 0 ;;
+esac
+if [ -n "${REVDIFF_ENV_FILE:-}" ]; then
+  for v in $(compgen -e | grep '^REVDIFF_' | grep -vE '^REVDIFF_(STUB_[A-Z_]*|[A-Z_]*_(FILE|CAPTURE))$' | sort); do
+    printf '%s=%s\n' "$v" "${!v}"
+  done > "$REVDIFF_ENV_FILE"
+fi
 [ -n "${REVDIFF_ARGS_FILE:-}" ] && printf '%s\n' "$@" > "$REVDIFF_ARGS_FILE"
 out=""
 for a in "$@"; do
@@ -87,28 +113,7 @@ if [ -n "${REVDIFF_TREE_CAPTURE:-}" ]; then
   git status --porcelain > "$REVDIFF_TREE_CAPTURE.status"
   pwd > "$REVDIFF_TREE_CAPTURE.pwd"
 fi
-if [ -n "$after" ] && [ -n "${REVDIFF_STUB_KEYS+x}" ]; then
-  printf '%s' "$REVDIFF_STUB_KEYS" | TERM=xterm sh -c "$after $rc" >/dev/null 2>&1
-fi
 exit "$rc"
-EOF
-chmod +x "$bin/stub-host-runner.sh"
-export ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh"
-
-# --- stub revdiff: never executed (the stub runner intercepts the command), but
-# the adapter resolves the tool on PATH before building it, so the suite has to
-# carry one to test against a machine that has revdiff rather than whatever the
-# host happens to have installed.
-# Its one direct call is --dump-keys, answered with a remapped next-change key.
-cat > "$bin/revdiff" <<'EOF'
-#!/usr/bin/env bash
-[ "${1:-}" != --version ] || { echo "version: ${REVDIFF_STUB_VERSION:-v1.14.0}"; exit 0; }
-[ "${1:-}" != --dump-theme ] || { printf '%s\n' 'color-accent = #bd93f9' 'color-diff-bg = #282a36'; exit 0; }
-[ "${1:-}" = --dump-keys ] && [ -z "${REVDIFF_STUB_NO_KEYS:-}" ] \
-  && printf '%s\n' '# File/Hunk' 'map n next_item' 'map > next_hunk' 'map [ prev_hunk' \
-       '# Annotations' 'map a confirm' 'map enter confirm' 'map A annotate_file' \
-       '# Quit' 'map q quit' 'map Q discard_quit'
-exit 0
 EOF
 chmod +x "$bin/revdiff"
 
@@ -143,9 +148,10 @@ ok "revdiff: rc 0 -> undecided, no comments, completeness null"
 
 # DIFF-49: a review closed with nothing of the reviewer's asks in its own pane,
 # and the answer is the Review box choice it names. Focus starts on Approve,
-# so Enter approves, and Esc (go back) leaves the review undecided here,
-# since the stub does not run the review again.
-o=$(REVDIFF_STUB_CHOOSE="" REVDIFF_AFTER_FILE="$work/after.txt" REVDIFF_STUB_KEYS=Z run --previous 2>"$work/err.txt"); j=$(json_of "$o")
+# so Enter approves, and Esc (go back) leaves the review undecided here: the
+# launch script runs the review again, and the second question finds no keys
+# left to read.
+o=$(REVDIFF_STUB_CHOOSE="" REVDIFF_LAUNCH_FILE="$work/after.txt" REVDIFF_STUB_KEYS=Z run --previous 2>"$work/err.txt"); j=$(json_of "$o")
 grep -q 'verdict-ask.sh' "$work/after.txt"           || fail "the launch should carry the pane's question: $(cat "$work/after.txt")"
 [ "$(verdict_of "$o")" = approved ]                  || fail "Approve in the pane should approve: $o"
 grep -q 'chose approve when the pane asked' "$work/err.txt" || fail "the approval should say where it came from: $(cat "$work/err.txt")"
@@ -176,6 +182,19 @@ md=$'## a.txt:2 (+)\nuse a constant here'
 o=$(REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT="$md" REVDIFF_STUB_CHOOSE="" REVDIFF_STUB_KEYS=Z run --previous 2>/dev/null)
 [ "$(verdict_of "$o")" = changes-requested ]         || fail "a review with a note of the reviewer's should not ask: $o"
 ok "revdiff: an undecided close asks in the pane; Z, z, Enter, Q, q, and a click choose; Esc, D, a, and a dragged press don't, and a note skips it"
+
+# A runner written to guides/configuring.md and nothing more (run the one
+# argument, wait, exit) still reaches the pane's question: the after-command
+# rides inside the string it runs, so there is no second argument to skip. Its
+# terminal is /dev/null, and the reviewer's Z arrives on its input.
+cat > "$work/docs-runner.sh" <<'EOF'
+#!/bin/sh
+sh -c "$1" >/dev/null 2>&1
+EOF
+chmod +x "$work/docs-runner.sh"
+o=$(printf Z | TERM=xterm ANCHOR_HOST_RUNNER="$work/docs-runner.sh" REVDIFF_STUB_CHOOSE="" run --previous 2>/dev/null)
+[ "$(verdict_of "$o")" = approved ] || fail "a one-argument runner should reach the pane's question: $o"
+ok "revdiff: a runner taking only the documented argument still asks in the pane"
 
 # The box runs under whatever `bash` is first on PATH, which on a Mac without a
 # newer one is /bin/bash 3.2, and its `read -t` takes whole seconds only. Where
@@ -616,7 +635,7 @@ eval "${!#}"
 EOF
 chmod +x "$work/tmuxbin/tmux"
 o=$( cd "$here/.." && PATH="$work/tmuxbin:$PATH" TMUX=stub ANCHOR_HOST_RUNNER='' ITERM_SESSION_ID='' AGTERM_SESSION_ID='' ZELLIJ='' \
-     bash scripts/review-diff.sh --skill prepare-review --tool revdiff --mode diff --files "$work/current.md" "$work/draft.md" 2>/dev/null ); j=$(json_of "$o")
+     REVDIFF_STUB_CHOOSE="" bash scripts/review-diff.sh --skill prepare-review --tool revdiff --mode diff --files "$work/current.md" "$work/draft.md" 2>/dev/null </dev/null ); j=$(json_of "$o")
 [ "$(jq -r .raw.exitCode <<<"$j")" = undecided ] || fail "a --files review run by a relative path should reach its host: $(jq -c '{verdict,raw}' <<<"$j")"
 ok "revdiff: a --files review run by a relative path still reaches its host"
 

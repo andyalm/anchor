@@ -48,6 +48,13 @@
 #   RELEASE_ON_DEFAULT=<0|1>
 #   RELEASE_UPSTREAM=<ref>             tracking branch (empty: none)
 #   RELEASE_UNPUSHED=<n>               commits ahead of upstream
+#   RELEASE_BEHIND=<n>                 commits upstream has that HEAD lacks, read after
+#                                      fetching it — work that landed on the remote
+#                                      (a merged CR) is shipping too, so >0 means pull
+#                                      before reading the range
+#   RELEASE_FETCH=<ok|failed|none>     whether that fetch reached the remote; on
+#                                      `failed` RELEASE_BEHIND is as of the last fetch,
+#                                      and `none` means there is no upstream to fetch
 #   RELEASE_DIRTY=<0|1>                uncommitted changes present
 #   RELEASE_NOTES_PATH=<path>          a unique path to write the drafted notes to
 #                                      (not created — the caller writes it)
@@ -461,6 +468,26 @@ elif (( fold > 0 ));                  then convention="fold"
 else                                       convention="none"
 fi
 
+# --- What the remote has that this clone doesn't ------------------------------
+# Fetched before the range is read: a CR merged on the forge lands on the remote,
+# not here, so a clone that hasn't pulled reads zero commits since the last tag and
+# would report nothing to release. The fetch also follows the tags that point into
+# what it brings down, so a release tagged elsewhere moves the anchor too.
+upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)
+fetch_state="none"
+behind=0
+if [[ -n "$upstream" ]]; then
+  # A branch tracking another local branch (remote `.`) has nothing to fetch.
+  upstream_remote=$(git config "branch.$(git rev-parse --abbrev-ref HEAD).remote" 2>/dev/null || true)
+  if [[ -n "$upstream_remote" && "$upstream_remote" != "." ]]; then
+    fetch_state="failed"
+    if GIT_TERMINAL_PROMPT=0 git fetch --quiet "$upstream_remote" >/dev/null 2>&1; then
+      fetch_state="ok"
+    fi
+  fi
+  behind=$(git rev-list --count "HEAD..$upstream" 2>/dev/null || echo 0)
+fi
+
 # --- What is shipping ---------------------------------------------------------
 latest_tag=$(git tag --list --sort=-v:refname 2>/dev/null \
              | grep -E '^v?[0-9]+\.[0-9]+' | head -1 || true)
@@ -500,7 +527,6 @@ fi
 on_default=0
 [[ "$branch" == "$default_branch" ]] && on_default=1
 
-upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)
 unpushed=0
 [[ -n "$upstream" ]] && unpushed=$(git rev-list --count "$upstream..HEAD" 2>/dev/null || echo 0)
 
@@ -569,6 +595,8 @@ echo "RELEASE_DEFAULT_BRANCH=$default_branch"
 echo "RELEASE_ON_DEFAULT=$on_default"
 echo "RELEASE_UPSTREAM=$upstream"
 echo "RELEASE_UNPUSHED=$unpushed"
+echo "RELEASE_BEHIND=$behind"
+echo "RELEASE_FETCH=$fetch_state"
 echo "RELEASE_DIRTY=$dirty"
 echo "RELEASE_NOTES_PATH=$notes_path"
 echo "RELEASE_NOTES_BASELINE=$notes_baseline"

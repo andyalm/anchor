@@ -28,14 +28,28 @@ mkdir -p "$TMPDIR"
 
 bin="$work/bin"
 mkdir -p "$bin"
+# The host runs the launch script it is handed, as a pane would, with nothing
+# typed into the pane's question. The stub revdiff the script runs records its
+# argv to $REVDIFF_ARGS_FILE and the REVDIFF_* variables the command sets to
+# $REVDIFF_ENV_FILE, answers with $REVDIFF_STUB_OUTPUT, and copies the context
+# file to $REVDIFF_CONTEXT_CAPTURE.
 cat > "$bin/stub-host-runner.sh" <<'EOF'
 #!/usr/bin/env bash
-cmd=${1% 2>*}
-eval "set -- $cmd"
-env=()
-while [[ "$1" == REVDIFF_*=* ]]; do env+=("$1"); shift; done
-[ -n "${REVDIFF_ENV_FILE:-}" ] && printf '%s\n' "${env[@]}" > "$REVDIFF_ENV_FILE"
-shift
+TERM=xterm sh -c "$1" </dev/null >/dev/null 2>&1
+EOF
+chmod +x "$bin/stub-host-runner.sh"
+export ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh"
+cat > "$bin/revdiff" <<'EOF'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --version) echo "version: v1.14.0"; exit 0 ;;
+  --*-keys|--dump-*) exit 0 ;;
+esac
+if [ -n "${REVDIFF_ENV_FILE:-}" ]; then
+  for v in $(compgen -e | grep '^REVDIFF_' | grep -vE '^REVDIFF_(STUB_[A-Z_]*|[A-Z_]*_(FILE|CAPTURE))$' | sort); do
+    printf '%s=%s\n' "$v" "${!v}"
+  done > "$REVDIFF_ENV_FILE"
+fi
 [ -n "${REVDIFF_ARGS_FILE:-}" ] && printf '%s\n' "$@" > "$REVDIFF_ARGS_FILE"
 out=""
 for a in "$@"; do
@@ -45,10 +59,6 @@ done
 [ -n "${REVDIFF_CONTEXT_CAPTURE:-}" ] && cp "(context).md" "$REVDIFF_CONTEXT_CAPTURE"
 exit "${REVDIFF_STUB_RC:-0}"
 EOF
-chmod +x "$bin/stub-host-runner.sh"
-export ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh"
-# shellcheck disable=SC2016  # the stub's own $1, expanded when it runs
-printf '#!/usr/bin/env bash\n[ "${1:-}" != --version ] || echo "version: v1.14.0"\nexit 0\n' > "$bin/revdiff"
 chmod +x "$bin/revdiff"
 export PATH="$bin:$PATH"
 

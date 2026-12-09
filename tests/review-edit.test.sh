@@ -165,18 +165,26 @@ ok "edit: the draft opens on line 1; the opening skill leads the rows below the 
 
 # Helix starts in the buffer's own directory, so its status line shows the
 # buffer's name. Any other editor gets the buffer alone.
+# The host runs the launch script it is handed, as a pane would; the stub
+# editors it reaches record the command line they were started with and save.
 cat > "$bin/stub-edit-runner.sh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$1" > "$EDIT_RUNNER_CAPTURE"
-eval "set -- $1"
+sh -c "$1" </dev/null >/dev/null 2>&1
+EOF
+chmod +x "$bin/stub-edit-runner.sh"
+fakeed="$work/fakeed"; mkdir -p "$fakeed"
+cat > "$fakeed/hx" <<'EOF'
+#!/usr/bin/env bash
+printf '%q ' "${0##*/}" "$@" > "$EDIT_RUNNER_CAPTURE"
 for file; do :; done
 cp "$file" "$file.sav" && mv -f "$file.sav" "$file"
 EOF
-chmod +x "$bin/stub-edit-runner.sh"
+chmod +x "$fakeed/hx"
+cp "$fakeed/hx" "$fakeed/myed"
 edit_via_runner() {
   ( unset ANCHOR_EDITOR_LAUNCHER
     git -C "$repo" config anchor.edit.tool "$1"
-    ANCHOR_HOST_RUNNER="$bin/stub-edit-runner.sh" EDIT_RUNNER_CAPTURE="$work/edit-cmd" EDITOR_STUB_MODE=save \
+    PATH="$fakeed:$PATH" ANCHOR_HOST_RUNNER="$bin/stub-edit-runner.sh" EDIT_RUNNER_CAPTURE="$work/edit-cmd" EDITOR_STUB_MODE=save \
       run --skill prepare-review --mode edit --files "$prior" "$draft" >/dev/null
     git -C "$repo" config --unset anchor.edit.tool )
 }
@@ -431,10 +439,11 @@ ok "edit: a diff-only review -> no-verdict, cause on stderr"
 unset ANCHOR_EDITOR_LAUNCHER
 export EDITOR_STUB_MODE=save
 
-# A stub split runner, so a revdiff review resolves without opening a pane.
+# A stub host, so a revdiff review resolves without opening a pane: it runs the
+# launch script as a pane would, and the stub revdiff on PATH exits 0.
 cat > "$bin/stub-host-runner.sh" <<'EOF'
 #!/usr/bin/env bash
-exit 0
+TERM=xterm sh -c "$1" </dev/null >/dev/null 2>&1
 EOF
 chmod +x "$bin/stub-host-runner.sh"
 export ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh"
@@ -857,12 +866,12 @@ ok "host: the wait flag each known editor needs is what selects the gui host"
 
 # ====================== annotating instead of editing ======================
 # Quitting the editor with exit code 3 hands the draft to the diff viewer, for a
-# change the reviewer wants made rather than makes. The runner runs the command
-# for real, and the stub revdiff keeps the draft it was shown and answers with
-# $REVDIFF_STUB_OUTPUT.
+# change the reviewer wants made rather than makes. The runner runs the launch
+# script for real, with nothing typed into the pane's question, and the stub
+# revdiff keeps the draft it was shown and answers with $REVDIFF_STUB_OUTPUT.
 cat > "$bin/run-host.sh" <<'EOF'
 #!/usr/bin/env bash
-sh -c "$1"
+TERM=xterm sh -c "$1" </dev/null
 EOF
 chmod +x "$bin/run-host.sh"
 cat > "$viewerbin/revdiff" <<'EOF'
@@ -941,25 +950,25 @@ git -C "$repo" config --unset anchor.edit.tool
 ok "annotate: the switch names revdiff whatever anchor.diff.tool names"
 
 # --- the real Vim and Neovim, driven headless through their chords -----------
-# The runner types $VIM_KEYS in normal mode after the maps load, so the chord
-# runs through the map edit.sh passes, not through the editor's built-in key.
-cat > "$bin/vim-keys.sh" <<'EOF'
-#!/usr/bin/env bash
-sh -c "$1 -c 'normal $VIM_KEYS'" </dev/null >/dev/null 2>&1
-EOF
-chmod +x "$bin/vim-keys.sh"
+# A wrapper under the editor's own name types $VIM_KEYS in normal mode after the
+# maps load, so the chord runs through the map edit.sh passes, not through the
+# editor's built-in key. The host runs the launch script as a pane would.
 for vimbin in vim nvim; do
   if ! command -v "$vimbin" >/dev/null 2>&1; then
     echo "ok - # SKIP $vimbin chords: $vimbin not installed"
     continue
   fi
-  vimed="$vimbin -u NONE -i NONE -N -n -es"
-  o=$(VIM_KEYS=ZZ GIT_EDITOR="$vimed" ANCHOR_EDITOR_LAUNCHER='' ANCHOR_HOST_RUNNER="$bin/vim-keys.sh" \
+  mkdir -p "$work/vimwrap"
+  # shellcheck disable=SC2016  # "$@" and $VIM_KEYS belong to the wrapper
+  printf '#!/usr/bin/env bash\nexec %q "$@" -c "normal $VIM_KEYS"\n' "$(command -v "$vimbin")" > "$work/vimwrap/$vimbin"
+  chmod +x "$work/vimwrap/$vimbin"
+  vimed="$work/vimwrap/$vimbin -u NONE -i NONE -N -n -es"
+  o=$(VIM_KEYS=ZZ GIT_EDITOR="$vimed" ANCHOR_EDITOR_LAUNCHER='' ANCHOR_HOST_RUNNER="$bin/stub-edit-runner.sh" \
       run --skill prepare-review --mode edit --files "$nothing" "$draft" 2>&1); j=$(json_of "$o")
   [ "$(verdict_of "$o")" = approved ]            || fail "$vimbin: ZZ on an unchanged draft approves it: $o"
   [ "$(jq '.editedFields|length' <<<"$j")" = 0 ] || fail "$vimbin: ZZ unchanged edits nothing: $j"
   untouched "$vimbin: ZZ on an unchanged draft"
-  o=$(VIM_KEYS=ZQ GIT_EDITOR="$vimed" ANCHOR_EDITOR_LAUNCHER='' ANCHOR_HOST_RUNNER="$bin/vim-keys.sh" \
+  o=$(VIM_KEYS=ZQ GIT_EDITOR="$vimed" ANCHOR_EDITOR_LAUNCHER='' ANCHOR_HOST_RUNNER="$bin/stub-edit-runner.sh" \
       run --skill prepare-review --mode edit --files "$nothing" "$draft" 2>&1)
   [ "$(verdict_of "$o")" = rejected ]            || fail "$vimbin: ZQ rejects: $o"
   untouched "$vimbin: ZQ"

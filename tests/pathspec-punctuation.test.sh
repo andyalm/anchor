@@ -30,28 +30,27 @@ export TMPDIR="$work/tmp"
 mkdir -p "$TMPDIR"
 
 # --- a review host that approves --------------------------------------------
-# review-diff.sh hands revdiff's command string to ANCHOR_HOST_RUNNER. This one
-# leaves a note on the context file's `ZZ` row, as a reviewer choosing it
-# does.
+# review-diff.sh hands ANCHOR_HOST_RUNNER the launch script that runs revdiff,
+# and this host runs it as a pane would. The stub revdiff leaves a note on the
+# context file's `ZZ` row, as a reviewer choosing it does.
 bin="$work/bin"; mkdir -p "$bin"
 cat > "$bin/approve-runner.sh" <<'EOF'
 #!/usr/bin/env bash
-cmd=${1% 2>*}
-eval "set -- $cmd"
-while [[ "$1" == REVDIFF_*=* ]]; do shift; done
-shift
+TERM=xterm sh -c "$1" </dev/null >/dev/null 2>&1
+EOF
+chmod +x "$bin/approve-runner.sh"
+cat > "$bin/revdiff" <<'EOF'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --version) echo "version: v1.14.0"; exit 0 ;;
+  --dump-*) exit 0 ;;
+esac
 out=""
 for a in "$@"; do case "$a" in --output=*) out="${a#*=}" ;; esac; done
 n=$(grep -n -F -- '│ `ZZ`' "$(git rev-parse --show-toplevel)/(context).md" | head -1 | cut -d: -f1)
 [ -n "$n" ] || exit 1
 printf '## (context).md:%s (+)\naccept' "$n" > "$out"
 exit 10
-EOF
-chmod +x "$bin/approve-runner.sh"
-cat > "$bin/revdiff" <<'EOF'
-#!/usr/bin/env bash
-[ "${1:-}" != --version ] || { echo "version: v1.14.0"; exit 0; }
-exit 0
 EOF
 chmod +x "$bin/revdiff"
 export PATH="$bin:$PATH" ANCHOR_HOST_RUNNER="$bin/approve-runner.sh"

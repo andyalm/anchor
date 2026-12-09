@@ -573,6 +573,54 @@ ok "a publish statement broken across lines is still surfaced"
 [ -z "$(val RELEASE_UPSTREAM "$o")" ] || fail "no remote configured, so no upstream: $o"
 ok "branch, default-branch, and upstream state reported"
 
+[ "$(val RELEASE_FETCH "$o")" = "none" ] || fail "no upstream, so nothing to fetch: $o"
+[ "$(val RELEASE_BEHIND "$o")" = "0" ] || fail "no upstream, so not behind: $o"
+ok "no upstream -> RELEASE_FETCH=none, RELEASE_BEHIND=0"
+
+# --- a clone that hasn't pulled what merged on the remote ---------------------
+# The release landed as a tag; a CR then merged on the forge. The stale clone
+# reads zero commits since the tag locally, so only the fetch reveals the work.
+origin="$work/behind-origin.git"
+repo=$(new_repo behind-seed)
+printf '{\n  "name": "x",\n  "version": "1.0.0"\n}\n' > "$repo/package.json"
+git -C "$repo" add -A
+git -C "$repo" commit --quiet -m "add manifest"
+git -C "$repo" tag v1.0.0
+git init --quiet --bare -b main "$origin"
+git -C "$repo" remote add origin "$origin"
+git -C "$repo" push --quiet -u origin main --tags
+stale="$work/behind-stale"
+git clone --quiet "$origin" "$stale"
+o=$(run "$stale")
+[ "$(val RELEASE_COMMITS "$o")" = "0" ] || fail "nothing landed after the tag yet: $o"
+[ "$(val RELEASE_BEHIND "$o")" = "0" ] || fail "a fresh clone is not behind: $o"
+[ "$(val RELEASE_FETCH "$o")" = "ok" ] || fail "the upstream is reachable: $o"
+ok "an up-to-date clone with nothing since the tag -> behind 0, fetch ok"
+
+printf 'merged\n' > "$repo/feature.txt"
+git -C "$repo" add -A
+git -C "$repo" commit --quiet -m "Merged on the forge"
+git -C "$repo" push --quiet origin main
+o=$(run "$stale")
+[ "$(val RELEASE_BEHIND "$o")" = "1" ] \
+  || fail "the recon should fetch and see the commit the remote has: $o"
+[ "$(val RELEASE_COMMITS "$o")" = "0" ] \
+  || fail "the local range is still empty until the pull: $o"
+[ "$(val RELEASE_FETCH "$o")" = "ok" ] || fail "the fetch should have reached the remote: $o"
+ok "a clone that hasn't pulled a merged CR -> RELEASE_BEHIND counts it"
+
+git -C "$stale" pull --quiet --ff-only
+o=$(run "$stale")
+[ "$(val RELEASE_BEHIND "$o")" = "0" ] || fail "pulled, so no longer behind: $o"
+[ "$(val RELEASE_COMMITS "$o")" = "1" ] || fail "after the pull the merged commit ships: $o"
+ok "after the fast-forward, the merged commit is in the range"
+
+git -C "$stale" remote set-url origin "$work/gone.git"
+o=$(run "$stale")
+[ "$(val RELEASE_FETCH "$o")" = "failed" ] \
+  || fail "an unreachable remote should report the fetch failed: $o"
+ok "an unreachable remote -> RELEASE_FETCH=failed, recon still completes"
+
 # --- an unrecognized target is an error, not a silent cwd read ----------------
 if bash "$recon" --repo "$work/nope" 2>/dev/null; then
   fail "a non-repo target should exit non-zero rather than read the cwd repo"

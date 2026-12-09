@@ -601,7 +601,7 @@ Anywhere else, point an environment variable at a script of your own:
 
 | Variable | Takes | Covers |
 |---|---|---|
-| `ANCHOR_HOST_RUNNER` | A `sh` command string as its one argument. Run it in a terminal you can see, wait for it, and exit with its status. | Both kinds of review, in place of every host above. |
+| `ANCHOR_HOST_RUNNER` | A `sh` command string as its one argument. Run it in a terminal you can see and wait for it to finish. The string runs everything the review needs in that terminal, including the approve-or-reject question a diff review asks when you quit without choosing, and `anchor` reads the review's result itself. Exit nonzero only when the terminal can't be opened. | Both kinds of review, in place of every host above. |
 | `ANCHOR_EDITOR_LAUNCHER` | The path of the drafted file. Open your editor on it and block until it closes. | `edit` reviews only. |
 
 `anchor` waits as long as you take. What ends the wait early is the review
